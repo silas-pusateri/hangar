@@ -1,6 +1,6 @@
 # Change log
 
-## Unreleased
+## 0.2.0 - 2026-11-25
 
 ### Added
 - Disable and enable installed mods. Disable moves the mod's files into

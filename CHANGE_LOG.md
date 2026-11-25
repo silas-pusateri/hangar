@@ -20,6 +20,14 @@
     again.
   - On open, Hangar warns about a `CKAN/disabled/` folder of a mod that is no
     longer installed.
+- `release.sh` makes the release files in `dist/release/`: a disk image, a
+  zip, the release notes from this change log, and SHA256 checksums. It
+  stops when the git tree has changes, when the version tag exists, or when
+  the change log has no section for the version. It runs clippy and the
+  tests, and it checks the signature, the arm64 binary, Metal and the version
+  of the app in the disk image. `--snapshot` makes test files from the
+  current tree. Developer ID signing and notarization are optional
+  (`HANGAR_SIGN_ID`, `HANGAR_NOTARY_PROFILE`).
 
 ### Changed
 - The window draws with Metal (eframe's wgpu renderer) instead of OpenGL

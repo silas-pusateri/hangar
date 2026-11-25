@@ -22,6 +22,11 @@
     longer installed.
 
 ### Changed
+- The window draws with Metal (eframe's wgpu renderer) instead of OpenGL
+  (glow). OpenGL is deprecated on macOS; with it, menus and clicks felt slow
+  although each frame took about 1 ms of CPU time.
+- `HANGAR_GUI_FRAMELOG=1` also writes the UI time and the CPU time of the
+  whole previous frame (UI, tessellation and paint) for each frame.
 - The Play button is green with white text, in the light and the dark theme.
 - The "Choose a mod" dialog and the command line prompt show the cost of each
   provider: the number of other mods it needs and the total download size, for

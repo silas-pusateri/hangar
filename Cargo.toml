@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-eframe = { version = "0.37.0", default-features = false, features = ["glow", "default_fonts", "clipboard"] }
+eframe = { version = "0.37.0", default-features = false, features = ["wgpu", "default_fonts", "clipboard"] }
 egui_extras = { version = "0.37.0", default-features = false }
 flate2 = "1.1.11"
 libc = "0.2.191"

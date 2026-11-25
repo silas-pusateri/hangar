@@ -1090,12 +1090,10 @@ impl eframe::App for App {
         self.retry_locked(ctx);
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         self.frames += 1;
         let ctx = ui.ctx().clone();
-        if self.frame_log {
-            eprintln!("frame {} t={}ms job={}", self.frames, self.t0.elapsed().as_millis(), self.job.is_some());
-        }
+        let frame_start = Instant::now();
         if !self.started {
             self.started = true;
             if self.config.game_instances.is_empty() {
@@ -1133,9 +1131,20 @@ impl eframe::App for App {
             ctx.request_repaint();
         }
         super::selftest::tick(self, &ctx);
+        if self.frame_log {
+            // prev_cpu: the whole previous frame (UI, tessellation and paint), from eframe.
+            let prev_ms = frame.info().cpu_usage.map_or(-1.0, |s| s * 1000.0);
+            eprintln!(
+                "frame {} t={}ms ui={}us prev_cpu={prev_ms:.1}ms job={}",
+                self.frames,
+                self.t0.elapsed().as_millis(),
+                frame_start.elapsed().as_micros(),
+                self.job.is_some()
+            );
+        }
     }
 
-    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+    fn on_exit(&mut self) {
         // Cmd+Q ends the app without a close request: let an apply finish its transaction.
         if let Some(job) = self.job.as_mut().filter(|j| j.no_close) {
             job.wait();

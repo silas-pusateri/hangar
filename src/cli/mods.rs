@@ -260,6 +260,7 @@ pub fn list_rows(s: &Session) -> Vec<String> {
         let rep = m.replaced_by.as_ref().and_then(|_| resolve::replacement(&ctx, id));
         let f = fmt::RowFacts {
             unmanaged: false,
+            disabled: s.disabled.contains(id),
             in_repo: !s.index.versions(id).is_empty(),
             has_compatible: s.index.latest(id, Some(&s.criteria), ctx.stability).is_some(),
             upgradeable: ups.contains_key(id),
@@ -274,6 +275,7 @@ pub fn list_rows(s: &Session) -> Vec<String> {
 fn facts_default() -> fmt::RowFacts<'static> {
     fmt::RowFacts {
         unmanaged: false,
+        disabled: false,
         in_repo: true,
         has_compatible: true,
         upgradeable: false,

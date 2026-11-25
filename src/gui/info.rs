@@ -172,6 +172,9 @@ fn metadata(app: &App, ui: &mut egui::Ui, row: &Row, clicks: &mut Vec<Click>) {
             }
             if row.installed && row.kind == RowKind::Module {
                 kv(ui, "Installed by", if row.auto { "dependency (auto)" } else { "user" });
+                if row.disabled {
+                    kv(ui, "State", RichText::new(format!("disabled (files in CKAN/disabled/{})", row.id)).color(RED));
+                }
             }
             kv(ui, "Cached", if row.cached { "yes" } else { "no" });
             if m.kind != crate::meta::Kind::Package {

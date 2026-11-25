@@ -78,6 +78,8 @@ Mods:
   import <zip|dir>... [--delete]       add downloaded zips to the cache and install them
   scan                                 look for unmanaged DLLs and DLC
   mark auto|user <id>...
+  disable <id>...                      move a mod's files out of the game folder (to CKAN/disabled)
+  enable <id>...                       move a disabled mod's files back
   export <file> [--format FMT]         save the installed mod list
   play [--no-wait]                     start the game
 
@@ -152,6 +154,8 @@ fn dispatch(g: &Globals, cmd: &str, a: &[String]) -> Res {
         "upgrade" => change::upgrade(g, a),
         "replace" => change::replace(g, a),
         "import" => change::import(g, a),
+        "disable" => change::toggle(g, a, true),
+        "enable" => change::toggle(g, a, false),
         other => Err(Fail(format!("Unknown command: {other}\nRun \"hangar help\" for usage."))),
     }
 }

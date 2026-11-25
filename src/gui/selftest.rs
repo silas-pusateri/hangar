@@ -3,8 +3,9 @@
 //! through a few screens (info tabs, apply flow, Changes tab, dialogs, dark theme) and saves a
 //! BMP screenshot of each. It never applies changes, except with
 //! `HANGAR_GUI_SELFTEST_INSTALL=<id>`: then it installs that mod through the normal apply flow
-//! (plan, recommendations unticked, confirm, apply on the worker), reinstalls it, then removes
-//! it again. While the first apply runs it asks the window to close, which must be deferred.
+//! (plan, recommendations unticked, confirm, apply on the worker), reinstalls it, disables and
+//! enables it from the row menu (with a "disabled" screenshot under the Disabled filter), then
+//! removes it again. While the first apply runs it asks the window to close, which must be deferred.
 //! `HANGAR_GUI_SELFTEST_CONFLICT=<relative path>` first creates that file in the game folder,
 //! so the install hits the conflict dialog and uses "Move to Trash and retry".
 
@@ -235,7 +236,10 @@ fn note(app: &mut App, s: String) {
 
 fn row_state(app: &App, id: &str) -> String {
     match app.model.as_ref().and_then(|m| m.find(id)).and_then(|i| app.model.as_ref().and_then(|m| m.row(i))) {
-        Some(r) => format!("{id}: installed={} version={} auto={}", r.installed, r.installed_version, r.auto),
+        Some(r) => format!(
+            "{id}: installed={} version={} auto={} disabled={}",
+            r.installed, r.installed_version, r.auto, r.disabled
+        ),
         None => format!("{id}: no row"),
     }
 }
@@ -294,7 +298,7 @@ fn install_tour(app: &mut App, ctx: &egui::Context) -> bool {
     let Some(st) = app.selftest.as_ref() else { return true };
     let Some(id) = st.install.clone() else { return true };
     let step = st.install_step;
-    if app.busy() {
+    if app.busy() || st.written.load(Ordering::SeqCst) < st.asked {
         return false;
     }
     ctx.request_repaint();
@@ -327,10 +331,47 @@ fn install_tour(app: &mut App, ctx: &egui::Context) -> bool {
             next(app);
             return false;
         }
+        4 | 7 => {
+            // Disable, then enable, from the row menu.
+            let off = step == 4;
+            if step == 7 {
+                app.filter = ListFilter::Basic(Filter::All);
+                app.view_dirty = true;
+            }
+            note(app, format!("before {}: {}", if off { "disable" } else { "enable" }, row_state(app, &id)));
+            if let Some(ri) = app.model.as_ref().and_then(|m| m.find(&id)) {
+                super::table::apply(app, super::table::Action::SetDisabled(ri, off));
+            }
+            next(app);
+            return false;
+        }
+        5 | 8 => {
+            let stash = app.session.as_ref().map(|s| crate::ops::disable::stash_dir(&s.instance.game_dir, &id));
+            let stashed = stash.is_some_and(|p| p.is_dir());
+            note(app, format!("after step {step}: {} stash={stashed} status={}", row_state(app, &id), app.status));
+            if let Some(e) = app.dlg.error.take() {
+                note(app, format!("error: {}: {}", e.0, e.1));
+            }
+            if step == 5 {
+                app.filter = ListFilter::Disabled;
+                app.view_dirty = true;
+            }
+            next(app);
+            return false;
+        }
+        6 => {
+            let n = app.model.as_ref().map_or(0, |m| model::filter_rows(m, &ListFilter::Disabled, &ModSearch::default(), &app.label_info).len());
+            note(app, format!("rows under the Disabled filter: {n}"));
+            if let Some(st) = app.selftest.as_mut() {
+                shot(st, ctx, "disabled");
+            }
+            next(app);
+            return false;
+        }
         _ => {}
     }
     match step {
-        0 | 4 => {
+        0 | 9 => {
             let row = app.model.as_ref().and_then(|m| m.find(&id)).and_then(|i| app.model.as_ref().and_then(|m| m.row(i))).cloned();
             let Some(r) = row else {
                 note(app, format!("{id} is not in the list"));
@@ -346,7 +387,7 @@ fn install_tour(app: &mut App, ctx: &egui::Context) -> bool {
             next(app);
             false
         }
-        1 | 3 | 5 => {
+        1 | 3 | 10 => {
             if drive_flow(app) {
                 note(app, format!("after step {step}: {}", row_state(app, &id)));
                 next(app);

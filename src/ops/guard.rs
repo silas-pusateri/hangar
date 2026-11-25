@@ -1,6 +1,7 @@
 //! Keep a file change set whole: defer Ctrl-C / SIGTERM / SIGHUP while game files change, and
 //! find what an earlier run that was killed anyway (SIGKILL, power loss) left behind.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicI32, Ordering};
@@ -86,7 +87,8 @@ pub(super) fn leftover_undo_dirs(game_dir: &Path) -> Vec<PathBuf> {
 
 /// A warning when an earlier change set did not finish: where the removed files are, and
 /// which installed mods now miss files. None if no undo dir is left.
-pub(super) fn interrupted_warning(game_dir: &Path, reg: &Registry) -> Option<String> {
+/// Disabled mods miss their files on purpose and are not listed.
+pub(super) fn interrupted_warning(game_dir: &Path, reg: &Registry, disabled: &BTreeSet<String>) -> Option<String> {
     let dirs = leftover_undo_dirs(game_dir);
     if dirs.is_empty() {
         return None;
@@ -97,7 +99,7 @@ pub(super) fn interrupted_warning(game_dir: &Path, reg: &Registry) -> Option<Str
         .collect();
     let mut broken: Vec<String> = reg
         .installed_mods()
-        .filter(|im| !im.source_module.is_dlc())
+        .filter(|im| !im.source_module.is_dlc() && !disabled.contains(&im.source_module.identifier))
         .filter(|im| im.installed_files.keys().any(|f| std::fs::symlink_metadata(game_dir.join(f)).is_err()))
         .map(|im| im.source_module.identifier.clone())
         .collect();

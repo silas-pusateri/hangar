@@ -2,11 +2,12 @@
 //! download cache. CLI and GUI call only this layer to change anything on disk.
 
 mod apply;
+pub mod disable;
 mod guard;
 #[cfg(test)]
 mod tests;
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -32,7 +33,10 @@ pub struct Session {
     pub registry: Registry,
     pub index: Arc<RepoIndex>,
     pub cache: DownloadCache,
+    /// Held label members and disabled mods: the resolver keeps them at their installed version.
     pub held: HashSet<String>,
+    /// Installed mods whose files are moved to `CKAN/disabled/` (see `disable`).
+    pub disabled: BTreeSet<String>,
     /// Game version + compatible versions (refresh after changing compat versions).
     pub criteria: crate::meta::VersionCriteria,
     /// Problems found while loading (for example a repo cache that cannot be read). Not fatal.
@@ -50,6 +54,18 @@ pub struct ApplyReport {
     pub upgraded: Vec<String>,
     pub messages: Vec<String>,
 }
+
+/// What `disable` or `enable` did.
+#[derive(Debug, Default, Clone)]
+pub struct ToggleReport {
+    /// Identifiers that changed state, with the number of files moved.
+    pub changed: Vec<(String, usize)>,
+    /// Identifiers that were already in the asked state.
+    pub unchanged: Vec<String>,
+}
+
+/// Enabled installed mods that need disabled mods: (mod, disabled mods it needs).
+pub type NeedsDisabled = Vec<(String, Vec<String>)>;
 
 /// The unowned files named in an `apply` conflict error (empty for any other error).
 pub fn conflict_files(e: &Error) -> Vec<String> {
@@ -193,11 +209,20 @@ impl Session {
                 instance.game_dir.display()
             )));
         }
-        if let Some(w) = guard::interrupted_warning(&game_dir, &registry) {
+        let stashed = disable::stashed_ids(&game_dir);
+        for id in stashed.iter().filter(|id| registry.installed(id).is_none()) {
+            warnings.push(format!(
+                "{} holds files of {id}, which is not installed. Move that folder to the Trash if you do not need it.",
+                disable::stash_dir(&game_dir, id).display()
+            ));
+        }
+        let disabled: BTreeSet<String> = stashed.into_iter().filter(|id| registry.installed(id).is_some()).collect();
+        if let Some(w) = guard::interrupted_warning(&game_dir, &registry, &disabled) {
             warnings.push(w);
         }
         let criteria = instance.criteria();
-        let held = labels.held(&name);
+        let mut held = labels.held(&name);
+        held.extend(disabled.iter().cloned());
         let cache = DownloadCache::new(config.cache_dir());
         let mut s = Session {
             config,
@@ -207,6 +232,7 @@ impl Session {
             index: Arc::new(index),
             cache,
             held,
+            disabled,
             criteria,
             warnings,
             repo_dir,
@@ -293,7 +319,96 @@ impl Session {
     /// Reload labels and recompute `held`.
     pub fn reload_labels(&mut self) {
         self.labels = LabelList::load();
+        self.refresh_held();
+    }
+
+    fn refresh_held(&mut self) {
         self.held = self.labels.held(&self.instance.name);
+        self.held.extend(self.disabled.iter().cloned());
+    }
+
+    /// Move the files of installed mods out of the game folder, so the game does not load
+    /// them. The registry does not change. Each mod is done on its own: on an error, the mods
+    /// before it stay disabled and the error names them.
+    pub fn disable(&mut self, ids: &[String], progress: Progress) -> Result<ToggleReport> {
+        self.toggle(ids, true, progress)
+    }
+
+    /// Move the files of disabled mods back into the game folder.
+    pub fn enable(&mut self, ids: &[String], progress: Progress) -> Result<ToggleReport> {
+        self.toggle(ids, false, progress)
+    }
+
+    fn toggle(&mut self, ids: &[String], off: bool, progress: Progress) -> Result<ToggleReport> {
+        let mut report = ToggleReport::default();
+        let total = ids.len().max(1) as f32;
+        for (i, id) in ids.iter().enumerate() {
+            // A disable that stopped half way left files in the game folder: run it again.
+            let was_off = self.disabled.contains(id);
+            if !off && !disable::stash_dir(&self.instance.game_dir, id).is_dir() {
+                report.unchanged.push(id.clone());
+                continue;
+            }
+            let verb = if off { "Disabling" } else { "Enabling" };
+            progress(&format!("{verb} {id}"), Some(i as f32 / total));
+            let _hold = guard::SignalGuard::new();
+            let res = if off {
+                disable::disable(&self.instance.game_dir, &self.registry, id)
+            } else {
+                disable::enable(&self.instance.game_dir, id)
+            };
+            match res {
+                Ok(0) if off && was_off => report.unchanged.push(id.clone()),
+                Ok(n) => {
+                    if off {
+                        self.disabled.insert(id.clone());
+                    } else {
+                        self.disabled.remove(id);
+                    }
+                    report.changed.push((id.clone(), n));
+                }
+                Err(e) if report.changed.is_empty() => return Err(e),
+                Err(e) => {
+                    let done: Vec<&str> = report.changed.iter().map(|(d, _)| d.as_str()).collect();
+                    let word = if off { "disabled" } else { "enabled" };
+                    self.refresh_held();
+                    return Err(with_note(e, &format!("These mods were {word} before the error: {}.", done.join(", "))));
+                }
+            }
+        }
+        self.refresh_held();
+        Ok(report)
+    }
+
+    /// Enabled installed mods that need a disabled mod (directly or through other mods), with
+    /// the disabled mods they need. The game may fail to load them. Empty if none, or if the
+    /// resolver cannot tell.
+    pub fn needs_disabled(&self) -> NeedsDisabled {
+        if self.disabled.is_empty() {
+            return Vec::new();
+        }
+        let req = Request { remove: self.disabled.iter().cloned().collect(), ..Request::default() };
+        let Ok(cs) = self.plan(&req, &ResolverOptions::default()) else { return Vec::new() };
+        let mut out = NeedsDisabled::new();
+        for c in &cs.changes {
+            let id = &c.module.identifier;
+            if self.disabled.contains(id) {
+                continue;
+            }
+            let needs: Vec<String> = c
+                .reasons
+                .iter()
+                .filter_map(|r| match r {
+                    crate::resolve::Reason::ReverseDepends(p) => Some(p.clone()),
+                    _ => None,
+                })
+                .collect();
+            if !needs.is_empty() {
+                out.push((id.clone(), needs));
+            }
+        }
+        out.sort();
+        out
     }
 
     /// Switch compatible game versions (writes the file, updates criteria).

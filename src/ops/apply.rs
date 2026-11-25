@@ -281,6 +281,23 @@ pub(super) fn apply(s: &mut Session, cs: &Changeset, progress: Progress) -> Resu
     if cs.is_empty() {
         return Ok(report);
     }
+    // A disabled mod's files are in CKAN/disabled/: a new copy would not match them.
+    let mut blocked: Vec<&str> = cs
+        .changes
+        .iter()
+        .filter(|c| c.kind != ChangeKind::Remove)
+        .flat_map(|c| [Some(c.module.identifier.as_str()), c.replaces.as_deref()])
+        .flatten()
+        .filter(|id| s.disabled.contains(*id))
+        .collect();
+    if !blocked.is_empty() {
+        blocked.sort_unstable();
+        blocked.dedup();
+        return Err(Error::Conflict(format!(
+            "These mods are disabled: {}. Enable them before you install, upgrade, reinstall or replace them.",
+            blocked.join(", ")
+        )));
+    }
 
     // 1. Downloads. Nothing is installed unless every download worked.
     let mut zips: HashMap<String, PathBuf> = HashMap::new();
@@ -330,6 +347,22 @@ pub(super) fn apply(s: &mut Session, cs: &Changeset, progress: Progress) -> Resu
     if let Err(e) = tx.commit() {
         report.messages.push(format!("Could not clean up the undo files: {e}"));
     }
+    // A removed disabled mod: its stash goes to the Trash.
+    for c in cs.changes.iter().filter(|c| c.kind == ChangeKind::Remove) {
+        let id = &c.module.identifier;
+        if !s.disabled.contains(id) {
+            continue;
+        }
+        let stash = super::disable::stash_dir(&s.instance.game_dir, id);
+        match crate::util::trash(&stash) {
+            Ok(()) => {
+                s.disabled.remove(id);
+            }
+            Err(e) => report.messages.push(format!("Could not move {} to the Trash: {e}", stash.display())),
+        }
+    }
+    let _ = std::fs::remove_dir(super::disable::stash_root(&s.instance.game_dir));
+    s.refresh_held();
     // installed-<name>.ckan and the history snapshot.
     if let Err(e) = s.registry.save(&s.instance, Some(&s.index)) {
         report.messages.push(format!("Could not write the installed-mods list: {e}"));

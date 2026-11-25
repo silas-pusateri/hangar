@@ -12,7 +12,7 @@ use eframe::egui;
 use super::model::{BuildInput, RowModel};
 use crate::error::{Error, Result};
 use crate::modlist::ImportResult;
-use crate::ops::{ApplyReport, Session};
+use crate::ops::{ApplyReport, NeedsDisabled, Session, ToggleReport};
 use crate::repo::{Repository, UpdateResult};
 use crate::resolve::{Changeset, OptionalMod, Request};
 
@@ -35,6 +35,9 @@ pub enum Outcome {
     Downloaded(Result<()>),
     Imported(Result<ImportResult>),
     RepoList(Result<Vec<Repository>>),
+    /// Disable (`off`) or enable finished. On success: the report and the enabled mods that
+    /// need a disabled mod.
+    Toggled { off: bool, result: Result<(ToggleReport, NeedsDisabled)> },
     Rebuilt,
 }
 
@@ -194,6 +197,7 @@ pub fn build_model(s: &Session, prev_compatible: Option<&HashSet<String>>) -> Ro
         labels: &s.labels,
         instance: &s.instance.name,
         prev_compatible,
+        disabled: &s.disabled,
         hide_epochs: s.config.hangar.hide_epochs,
         hide_v: s.config.hangar.hide_v,
     })

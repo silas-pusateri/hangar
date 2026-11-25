@@ -120,6 +120,8 @@ pub struct Row {
     pub kind: RowKind,
     pub installed: bool,
     pub auto: bool,
+    /// The mod's files are moved to CKAN/disabled/ (the game does not load it).
+    pub disabled: bool,
     pub upgradeable: bool,
     /// Target of the available update.
     pub update_to: Option<Arc<Module>>,
@@ -190,6 +192,8 @@ pub struct BuildInput<'a> {
     pub instance: &'a str,
     /// Compatible ids before the last repo update (for "newly compatible").
     pub prev_compatible: Option<&'a HashSet<String>>,
+    /// Installed mods that are disabled.
+    pub disabled: &'a BTreeSet<String>,
     pub hide_epochs: bool,
     pub hide_v: bool,
 }
@@ -273,7 +277,9 @@ pub fn build_rows(inp: &BuildInput) -> RowModel {
         let compatible = installable.contains(id) || im.is_some_and(|im| im.source_module.is_compatible(ctx.criteria));
         let newly = inp.prev_compatible.is_some_and(|p| !p.contains(id)) && installable.contains(id);
         let update_to = updates.get(id).cloned();
-        let replaceable = im.is_some_and(|im| im.source_module.replaced_by.is_some())
+        let disabled = im.is_some() && inp.disabled.contains(id);
+        let replaceable = !disabled
+            && im.is_some_and(|im| im.source_module.replaced_by.is_some())
             && crate::resolve::replacement(ctx, id).is_some();
         let cached = !module.download.is_empty() && inp.cache.get(&module).is_some();
         if module.tags.is_empty() {
@@ -300,6 +306,7 @@ pub fn build_rows(inp: &BuildInput) -> RowModel {
             kind,
             installed,
             auto: im.is_some_and(|im| im.auto_installed),
+            disabled,
             upgradeable: update_to.is_some(),
             update_to,
             replaceable,
@@ -352,6 +359,8 @@ pub enum ListFilter {
     Label(usize),
     Tag(String),
     Untagged,
+    /// Installed mods that are disabled (Hangar only; CKAN has no such state).
+    Disabled,
 }
 
 impl Default for ListFilter {
@@ -367,6 +376,7 @@ impl ListFilter {
             ListFilter::Label(i) => format!("Label: {}", label_names.get(*i).map(String::as_str).unwrap_or("?")),
             ListFilter::Tag(t) => format!("Tag: {t}"),
             ListFilter::Untagged => "Untagged".to_string(),
+            ListFilter::Disabled => "Disabled".to_string(),
         }
     }
 }
@@ -420,6 +430,7 @@ pub fn row_visible(r: &Row, filter: &ListFilter, search: &ModSearch, li: &LabelI
         ListFilter::Label(i) => r.labels.iter().any(|&l| usize::from(l) == *i),
         ListFilter::Tag(t) => r.module.tags.iter().any(|x| x == t),
         ListFilter::Untagged => r.module.tags.is_empty(),
+        ListFilter::Disabled => r.disabled,
     };
     pass && search.matches(&r.module, &st)
 }
@@ -727,6 +738,7 @@ mod tests {
         reg: Registry,
         crit: crate::meta::VersionCriteria,
         held: HashSet<String>,
+        disabled: BTreeSet<String>,
     }
 
     fn world() -> World {
@@ -742,7 +754,7 @@ mod tests {
         let a1 = module("Alpha", "1.0", r#","ksp_version":"1.12","tags":["parts"]"#);
         reg.register(a1, vec!["GameData/Alpha/a.dll".into()], false).expect("register");
         let crit = crate::meta::VersionCriteria::new(crate::meta::GameVersion::parse("1.12.5"), &[]);
-        World { index, reg, crit, held: HashSet::new() }
+        World { index, reg, crit, held: HashSet::new(), disabled: BTreeSet::new() }
     }
 
     fn build(w: &World, labels: &LabelList) -> RowModel {
@@ -760,6 +772,7 @@ mod tests {
             labels,
             instance: "test",
             prev_compatible: None,
+            disabled: &w.disabled,
             hide_epochs: true,
             hide_v: false,
         })

@@ -28,6 +28,8 @@ pub enum Action {
     Purge(usize),
     Reinstall(usize),
     SetAuto(usize, bool),
+    /// true = disable, false = enable.
+    SetDisabled(usize, bool),
     OpenUrl(String),
 }
 
@@ -113,7 +115,7 @@ fn cell(ui: &mut egui::Ui, r: &Row, ri: usize, c: Col, cx: &Ctx, actions: &mut V
     if let Some(t) = r.labels.iter().find_map(|&l| cx.tints.get(usize::from(l)).copied().flatten()) {
         fill(ui, t);
     }
-    let dim = !r.compatible && !r.installed;
+    let dim = (!r.compatible && !r.installed) || r.disabled;
     let color = |rt: RichText| if dim { rt.color(cx.weak) } else { rt };
     match c {
         Col::Installed => {
@@ -162,6 +164,11 @@ fn cell(ui: &mut egui::Ui, r: &Row, ri: usize, c: Col, cx: &Ctx, actions: &mut V
                 ui.add_space(4.0);
                 ui.add(egui::Label::new(RichText::new("auto").small().color(cx.weak)).selectable(false))
                     .on_hover_text("Installed automatically as a dependency");
+            }
+            if r.disabled {
+                ui.add_space(4.0);
+                ui.add(egui::Label::new(RichText::new("disabled").small().color(RED)).selectable(false))
+                    .on_hover_text("The files are in CKAN/disabled; the game does not load this mod");
             }
             if r.newly_compatible {
                 ui.add_space(4.0);
@@ -243,8 +250,18 @@ fn row_menu(ui: &mut egui::Ui, r: &Row, ri: usize, app: &App, actions: &mut Vec<
         actions.push(Action::Purge(ri));
     }
     let managed = r.installed && r.kind == RowKind::Module;
-    if ui.add_enabled(idle && managed, egui::Button::new("Reinstall")).clicked() {
+    if ui.add_enabled(idle && managed && !r.disabled, egui::Button::new("Reinstall")).clicked() {
         actions.push(Action::Reinstall(ri));
+    }
+    if managed {
+        let (label, hint, off) = if r.disabled {
+            ("Enable", "Move the mod's files back into the game folder", false)
+        } else {
+            ("Disable", "Move the mod's files to CKAN/disabled, so the game does not load the mod", true)
+        };
+        if ui.add_enabled(idle, egui::Button::new(label)).on_hover_text(hint).clicked() {
+            actions.push(Action::SetDisabled(ri, off));
+        }
     }
     if managed {
         let (label, auto) = if r.auto { ("Mark as user-installed", false) } else { ("Mark as auto-installed", true) };
@@ -455,6 +472,21 @@ pub fn apply(app: &mut App, a: Action) {
                     app.status = format!("{} marked as {}", r.name, if auto { "auto-installed" } else { "user-installed" });
                 }
                 Err(e) => app.show_error("Cannot change the auto-installed flag", &e.to_string()),
+            }
+        }
+        Action::SetDisabled(ri, off) => {
+            let Some(r) = row(app, ri) else { return };
+            let prev = app.prev_compat();
+            let title = if off { format!("Disabling {}", r.name) } else { format!("Enabling {}", r.name) };
+            let id = r.id.clone();
+            let started = app.start_job(&title, move |mut s, rep| {
+                let p = |msg: &str, f: Option<f32>| rep.progress(msg, f);
+                let res = if off { s.disable(&[id], &p) } else { s.enable(&[id], &p) };
+                let result = res.map(|r| (r, s.needs_disabled()));
+                worker::done_with(s, prev.as_deref(), Outcome::Toggled { off, result })
+            });
+            if started {
+                app.mark_no_close();
             }
         }
         Action::OpenUrl(u) => open_url(app, &u),

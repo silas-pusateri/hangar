@@ -561,3 +561,130 @@ fn live_module_manager() {
     run(&mut s, &Request { remove: vec!["ModuleManager".into()], ..Default::default() }).unwrap();
     assert!(s.registry.installed("ModuleManager").is_none());
 }
+
+// ---------------------------------------------------------------- disable / enable
+
+fn ids(v: &[&str]) -> Vec<String> {
+    v.iter().map(|s| s.to_string()).collect()
+}
+
+#[test]
+fn disable_and_enable_round_trip() {
+    let env = Env::new("disable", &basic_mods());
+    let mut s = env.session();
+    run(&mut s, &install_req(&[("Main", Some("1.0"))])).unwrap();
+    // A file that no mod owns keeps GameData/Main in place.
+    fs::write(env.game.join("GameData/Main/user.cfg"), b"mine").unwrap();
+    let stash = env.game.join("CKAN/disabled/Main");
+
+    let r = s.disable(&ids(&["Main"]), &no_progress).unwrap();
+    assert_eq!(r.changed, vec![("Main".to_string(), 2)]);
+    assert!(!env.has("GameData/Main/main.cfg") && !env.has("GameData/Main/old-only.cfg"));
+    assert!(env.has("GameData/Main/user.cfg"));
+    assert_eq!(fs::read(stash.join("GameData/Main/main.cfg")).unwrap(), b"one");
+    assert!(!stash.join("GameData/Main/user.cfg").exists());
+    assert!(s.disabled.contains("Main") && s.held.contains("Main"));
+    // The registry does not change: CKAN still sees Main as installed.
+    let saved = Registry::load(&env.game.join("CKAN")).unwrap();
+    assert!(saved.installed("Main").unwrap().installed_files.contains_key("GameData/Main/main.cfg"));
+    assert!(s.needs_disabled().is_empty());
+
+    // Upgrade, reinstall and replace are refused while disabled; nothing changes.
+    let cs = s.plan(&install_req(&[("Main", Some("2.0"))]), &ResolverOptions::default()).unwrap();
+    let e = s.apply(&cs, &no_progress).unwrap_err();
+    assert!(e.to_string().contains("disabled: Main"), "{e}");
+    assert_eq!(s.registry.installed("Main").unwrap().source_module.version, ModuleVersion::new("1.0"));
+    assert!(stash.join("GameData/Main/main.cfg").exists());
+
+    // The state is read from the stash folder on open; it is not a missing-files warning.
+    drop(s);
+    let mut s = Session::open_with(env.config(), None, LabelList::defaults(), env.root.join("repos"), false).unwrap();
+    assert!(s.warnings.is_empty(), "{:?}", s.warnings);
+    assert!(s.disabled.contains("Main") && s.held.contains("Main"));
+    assert_eq!(s.disable(&ids(&["Main"]), &no_progress).unwrap().unchanged, ids(&["Main"]));
+
+    let r = s.enable(&ids(&["Main"]), &no_progress).unwrap();
+    assert_eq!(r.changed, vec![("Main".to_string(), 2)]);
+    assert_eq!(fs::read(env.game.join("GameData/Main/main.cfg")).unwrap(), b"one");
+    assert!(env.has("GameData/Main/old-only.cfg") && env.has("GameData/Main/user.cfg"));
+    assert!(!env.game.join("CKAN/disabled").exists());
+    assert!(!s.disabled.contains("Main") && !s.held.contains("Main"));
+    assert_eq!(s.enable(&ids(&["Main"]), &no_progress).unwrap().unchanged, ids(&["Main"]));
+}
+
+#[test]
+fn disable_a_dependency_warns_and_folders_come_back() {
+    let env = Env::new("disable-dep", &basic_mods());
+    let mut s = env.session();
+    run(&mut s, &install_req(&[("Main", Some("1.0"))])).unwrap();
+    s.disable(&ids(&["Dep"]), &no_progress).unwrap();
+    // The empty folder of Dep goes, and comes back on enable.
+    assert!(!env.has("GameData/Dep"));
+    assert!(env.has("GameData"));
+    assert_eq!(s.needs_disabled(), vec![("Main".to_string(), ids(&["Dep"]))]);
+    s.enable(&ids(&["Dep"]), &no_progress).unwrap();
+    assert!(env.has("GameData/Dep/dep.cfg"));
+    assert!(s.needs_disabled().is_empty());
+}
+
+#[test]
+fn enable_refuses_a_file_in_the_way() {
+    let env = Env::new("enable-way", &basic_mods());
+    let mut s = env.session();
+    run(&mut s, &install_req(&[("Main", Some("1.0"))])).unwrap();
+    s.disable(&ids(&["Main"]), &no_progress).unwrap();
+    fs::create_dir_all(env.game.join("GameData/Main")).unwrap();
+    fs::write(env.game.join("GameData/Main/main.cfg"), b"other").unwrap();
+    let e = s.enable(&ids(&["Main"]), &no_progress).unwrap_err();
+    assert!(matches!(e, Error::Conflict(_)) && e.to_string().contains("GameData/Main/main.cfg"), "{e}");
+    // Nothing moved: the other file stays new and the stash is whole.
+    assert!(!env.has("GameData/Main/old-only.cfg"));
+    assert!(env.game.join("CKAN/disabled/Main/GameData/Main/main.cfg").exists());
+    assert!(s.disabled.contains("Main"));
+    fs::remove_file(env.game.join("GameData/Main/main.cfg")).unwrap();
+    s.enable(&ids(&["Main"]), &no_progress).unwrap();
+    assert_eq!(fs::read(env.game.join("GameData/Main/main.cfg")).unwrap(), b"one");
+}
+
+#[test]
+fn half_done_disable_finishes_on_the_next_run() {
+    let env = Env::new("disable-half", &basic_mods());
+    let mut s = env.session();
+    run(&mut s, &install_req(&[("Main", Some("1.0"))])).unwrap();
+    s.disable(&ids(&["Main"]), &no_progress).unwrap();
+    // As if the run stopped after one file: put one back.
+    let stash = env.game.join("CKAN/disabled/Main");
+    fs::create_dir_all(env.game.join("GameData/Main")).unwrap();
+    fs::rename(stash.join("GameData/Main/main.cfg"), env.game.join("GameData/Main/main.cfg")).unwrap();
+    let r = s.disable(&ids(&["Main"]), &no_progress).unwrap();
+    assert_eq!(r.changed, vec![("Main".to_string(), 1)]);
+    assert!(!env.has("GameData/Main"));
+    assert!(stash.join("GameData/Main/main.cfg").exists() && stash.join("GameData/Main/old-only.cfg").exists());
+    // A file in both places is never overwritten.
+    fs::create_dir_all(env.game.join("GameData/Main")).unwrap();
+    fs::write(env.game.join("GameData/Main/main.cfg"), b"copy").unwrap();
+    assert!(matches!(s.disable(&ids(&["Main"]), &no_progress), Err(Error::Conflict(_))));
+    assert_eq!(fs::read(stash.join("GameData/Main/main.cfg")).unwrap(), b"one");
+}
+
+#[test]
+fn removing_a_disabled_mod_clears_its_stash() {
+    let env = Env::new("disable-remove", &basic_mods());
+    let mut s = env.session();
+    run(&mut s, &install_req(&[("Main", Some("1.0"))])).unwrap();
+    s.disable(&ids(&["Main"]), &no_progress).unwrap();
+    let r = run(&mut s, &Request { remove: vec!["Main".into()], ..Default::default() }).unwrap();
+    assert!(r.removed.iter().any(|x| x.starts_with("Main ")), "{r:?}");
+    assert!(s.registry.installed("Main").is_none() && !s.disabled.contains("Main") && !s.held.contains("Main"));
+    assert!(!env.game.join("CKAN/disabled").exists(), "{:?}", r.messages);
+}
+
+#[test]
+fn stash_of_a_mod_that_is_not_installed_is_reported() {
+    let env = Env::new("disable-orphan", &basic_mods());
+    drop(env.session());
+    fs::create_dir_all(env.game.join("CKAN/disabled/Gone/GameData/Gone")).unwrap();
+    let s = Session::open_with(env.config(), None, LabelList::defaults(), env.root.join("repos"), false).unwrap();
+    assert!(s.disabled.is_empty());
+    assert!(s.warnings.join("\n").contains("CKAN/disabled/Gone holds files of Gone"), "{:?}", s.warnings);
+}

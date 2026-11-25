@@ -350,6 +350,7 @@ pub fn upgrade(g: &Globals, a: &[String]) -> Res {
         match ver {
             Some(v) => req.install.push(InstallRequest::Exact(id, ModuleVersion::new(v))),
             None if ups.contains_key(&id) => req.upgrade.push(id),
+            None if s.disabled.contains(&id) => out!("Module {id} is disabled; enable it to upgrade it"),
             None if s.held.contains(&id) => out!("Module {id} is held at its installed version"),
             None => out!("Module {id} is already up to date"),
         }
@@ -452,3 +453,45 @@ pub fn import(g: &Globals, a: &[String]) -> Res {
     run_changes(&mut s, g, req, ResolverOptions::default(), false)
 }
 
+
+// ---------------------------------------------------------------- disable / enable
+
+/// `disable <id>...` (off) and `enable <id>...`: move the files of installed mods out of the
+/// game folder into CKAN/disabled/ and back. Ctrl-C waits until the current mod is done.
+pub fn toggle(g: &Globals, a: &[String], off: bool) -> Res {
+    let p = args::parse(a, &[])?;
+    let (word, verb) = if off { ("disabled", "Disabled") } else { ("enabled", "Enabled") };
+    if p.pos.is_empty() {
+        return Err(Fail("Missing argument: identifier".into()));
+    }
+    let mut s = open_session(g)?;
+    let mut ids = Vec::new();
+    for name in &p.pos {
+        let id = canonical_id(&s, name);
+        match s.registry.installed(&id) {
+            None => return Err(Fail(format!("{name} is not installed"))),
+            Some(im) if im.source_module.is_dlc() => return Err(Fail(format!("{id} is a DLC; it cannot be {word}"))),
+            Some(_) if !ids.contains(&id) => ids.push(id),
+            Some(_) => {}
+        }
+    }
+    let guard = Guard::new();
+    let r = with_progress(|cb| if off { s.disable(&ids, cb) } else { s.enable(&ids, cb) });
+    let stopped = guard.interrupted();
+    drop(guard);
+    let r = r?;
+    for id in &r.unchanged {
+        out!("{id} is already {word}");
+    }
+    for (id, n) in &r.changed {
+        let files = if *n == 1 { "1 file".to_string() } else { format!("{n} files") };
+        out!("{verb} {id} ({files} moved)");
+    }
+    for (id, needs) in s.needs_disabled() {
+        warn!("Warning: {id} needs {}, which is disabled. The game may not load {id}.", needs.join(", "));
+    }
+    if stopped {
+        return Err(Fail("Stopped by an interrupt after the current mod was done.".into()));
+    }
+    Ok(())
+}

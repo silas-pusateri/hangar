@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+### Added
+- Disable and enable installed mods. Disable moves the mod's files into
+  `<game>/CKAN/disabled/<identifier>/`, so the game does not load the mod;
+  enable moves them back. registry.json does not change, so CKAN still lists
+  the mod as installed.
+  - Window: "Disable" / "Enable" in the row menu, a red "disabled" tag on the
+    row, a "Disabled" filter, and a "State" line in the info panel.
+  - Command line: `hangar disable <id>...` and `hangar enable <id>...`.
+    `hangar list` shows disabled mods with the `D` bullet.
+  - A disabled mod is held: "Update all" skips it, and install, upgrade,
+    reinstall and replace refuse it until you enable it. Removing a disabled
+    mod moves its `CKAN/disabled/<identifier>` folder to the Trash.
+  - After a change, Hangar names the enabled mods that need a disabled mod.
+  - Enable refuses when a file is already at one of the mod's paths; nothing
+    moves. A disable or enable that stopped half way finishes when you run it
+    again.
+  - On open, Hangar warns about a `CKAN/disabled/` folder of a mod that is no
+    longer installed.
+
 ### Changed
 - The Play button is green with white text, in the light and the dark theme.
 - The "Choose a mod" dialog and the command line prompt show the cost of each

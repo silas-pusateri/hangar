@@ -93,6 +93,7 @@ fn multi_choice_answers() {
 fn list_bullets() {
     let base = fmt::RowFacts {
         unmanaged: false,
+        disabled: false,
         in_repo: true,
         has_compatible: true,
         upgradeable: false,
@@ -109,6 +110,7 @@ fn list_bullets() {
     );
     assert_eq!(fmt::list_row("A", "1.0", &fmt::RowFacts { in_repo: false, ..base }), "? A 1.0");
     assert_eq!(fmt::list_row("kOS", "", &fmt::RowFacts { unmanaged: true, ..base }), "A kOS");
+    assert_eq!(fmt::list_row("A", "1.0", &fmt::RowFacts { disabled: true, upgradeable: true, ..base }), "D A 1.0");
 }
 
 #[test]

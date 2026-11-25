@@ -10,6 +10,8 @@ use crate::resolve::{ChangeKind, Changeset, OptionalKind, OptionalMod};
 pub struct RowFacts<'a> {
     /// Unmanaged DLL or DLC.
     pub unmanaged: bool,
+    /// The mod's files are moved to CKAN/disabled/.
+    pub disabled: bool,
     /// Some version of the identifier is in a repository.
     pub in_repo: bool,
     /// A compatible version is available.
@@ -25,6 +27,8 @@ pub fn list_row(id: &str, version: &str, f: &RowFacts) -> String {
     let info = if version.is_empty() { id.to_string() } else { format!("{id} {version}") };
     let (bullet, info) = if f.unmanaged {
         ('A', info)
+    } else if f.disabled {
+        ('D', info)
     } else if !f.in_repo {
         ('?', info)
     } else if f.upgradeable && f.has_compatible {
@@ -42,7 +46,7 @@ pub fn list_row(id: &str, version: &str, f: &RowFacts) -> String {
 }
 
 pub const LIST_LEGEND: &str =
-    "Legend: -: Up to date. +: Auto-installed. X: Incompatible. ^: Upgradable. >: Replaceable.\n        A: Autodetected. ?: Unknown.";
+    "Legend: -: Up to date. +: Auto-installed. X: Incompatible. ^: Upgradable. >: Replaceable.\n        A: Autodetected. D: Disabled. ?: Unknown.";
 
 fn kind_word(k: ChangeKind) -> &'static str {
     match k {

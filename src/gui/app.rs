@@ -450,6 +450,7 @@ impl App {
                 | Outcome::Downloaded(Err(_))
                 | Outcome::Imported(Err(_))
                 | Outcome::RepoList(Err(_))
+                | Outcome::Toggled { result: Err(_), .. }
         );
         self.job_times.push(super::selftest::JobTime { title: title.to_string(), ms, ok });
         match outcome {
@@ -517,6 +518,34 @@ impl App {
                 Ok(list) => self.dlg.repo_list_arrived(list),
                 Err(e) => self.show_error("Cannot fetch the repository list", &e.to_string()),
             },
+            Outcome::Toggled { off, result } => {
+                let (verb, title) = if off { ("Disabled", "Cannot disable") } else { ("Enabled", "Cannot enable") };
+                match result {
+                    Ok((r, needs)) => {
+                        let done: Vec<String> = r
+                            .changed
+                            .iter()
+                            .map(|(id, n)| if *n == 1 { format!("{id} (1 file)") } else { format!("{id} ({n} files)") })
+                            .collect();
+                        let word = if off { "disabled" } else { "enabled" };
+                        self.status = if done.is_empty() {
+                            format!("{} is already {word}", r.unchanged.join(", "))
+                        } else {
+                            format!("{verb} {}", done.join(", "))
+                        };
+                        if !needs.is_empty() {
+                            let lines: Vec<String> =
+                                needs.iter().map(|(id, n)| format!("{id} needs {}", n.join(", "))).collect();
+                            let text = format!(
+                                "These installed mods need a disabled mod. The game may not load them:\n\n{}",
+                                lines.join("\n")
+                            );
+                            self.dlg.error = Some(("Mods need a disabled mod".into(), text));
+                        }
+                    }
+                    Err(e) => self.show_error(title, &e.to_string()),
+                }
+            }
             Outcome::Rebuilt => self.status = "List refreshed".into(),
         }
     }
@@ -880,6 +909,10 @@ impl App {
                 if ui.selectable_label(sel, f.label()).clicked() {
                     new_filter = Some(ListFilter::Basic(f));
                 }
+            }
+            let sel = self.filter == ListFilter::Disabled;
+            if ui.selectable_label(sel, "Disabled").on_hover_text("Installed mods whose files are in CKAN/disabled").clicked() {
+                new_filter = Some(ListFilter::Disabled);
             }
             ui.separator();
             ui.menu_button("Labels", |ui| {

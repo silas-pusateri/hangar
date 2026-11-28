@@ -4,6 +4,15 @@
 
 ### Changed
 - The Play button is green with white text, in the light and the dark theme.
+- The "Choose a mod" dialog and the command line prompt show the cost of each
+  provider: the number of other mods it needs and the total download size, for
+  example "RealismOverhaul (at least +19 mods, 28.0 MiB)". A list under each
+  choice names those mods. The choice with the fewest other mods comes first
+  (download count breaks a tie), and a line names the lightest choice. This
+  stops an overhaul such as Realism Overhaul from being installed by accident
+  for a small need such as RealPlume configs. The choice stays with the user,
+  and `--headless` still fails when a choice is necessary (its error text now
+  shows the costs too).
 
 ## 0.1.0 - 2026-11-24
 

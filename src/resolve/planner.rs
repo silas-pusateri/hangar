@@ -16,7 +16,7 @@ use super::world::{
     within,
 };
 use super::{
-    Change, ChangeKind, Changeset, Context, InstallRequest, Reason, Request, ResolveError, ResolverOptions,
+    Change, ChangeKind, Changeset, Choice, Context, InstallRequest, Reason, Request, ResolveError, ResolverOptions,
 };
 
 /// Optional-relationship flags carried down the resolution (RelationshipResolverOptions).
@@ -118,19 +118,85 @@ fn dedup(v: &mut Vec<String>) {
     v.retain(|s| seen.insert(s.clone()));
 }
 
-/// Order TooManyProvides choices like CKAN's CLI prompt: downloads desc, the requested name
-/// itself first, then identifier.
-fn sort_choices(ctx: &Context, requested: &str, v: &mut [Arc<Module>]) {
+/// Nested provider questions that `choice_cost` looks into before it takes the first candidate.
+const COST_DEPTH: usize = 2;
+
+/// What picking `c` would add on top of `ask.sets`: a walk of `depends` only (recommends are
+/// offered later and stay optional). A nested provider question takes the user's earlier answer,
+/// else its lightest candidate (so the count is the least that the user can get).
+/// Unmet depends are skipped (the real plan reports them).
+fn choice_cost(ctx: &Context, ask: &Ask, c: &Arc<Module>, depth: usize) -> Choice {
+    let mut trial = ModSet::new();
+    trial.insert(MRef::Shared(c.clone()));
+    let mut todo = vec![c.clone()];
+    let mut later_choice = false;
+    while let Some(m) = todo.pop() {
+        for d in &m.depends {
+            let mut all: Vec<&ModSet> = ask.sets.to_vec();
+            all.push(&trial);
+            if satisfied(d, &all, ask.dlls) {
+                continue;
+            }
+            let cands = providers_for(ctx, d, &all);
+            let (key, name) = match d {
+                Relationship::One(t) => (d.to_string(), t.name.clone()),
+                Relationship::AnyOf { .. } => (d.to_string(), d.to_string()),
+            };
+            let answer = ask.answers.get(&key).or_else(|| ask.answers.get(&name));
+            let pick = match answer.and_then(|id| cands.iter().find(|p| p.identifier == *id)) {
+                Some(p) => Some(p.clone()),
+                None if cands.len() > 1 => {
+                    later_choice = true;
+                    if depth < COST_DEPTH {
+                        let sub = Ask { sets: &all, dlls: ask.dlls, answers: ask.answers };
+                        let mut v: Vec<Choice> = cands.iter().map(|p| choice_cost(ctx, &sub, p, depth + 1)).collect();
+                        sort_choices(ctx, &name, &mut v);
+                        v.into_iter().next().map(|x| x.module)
+                    } else {
+                        cands.first().cloned()
+                    }
+                }
+                None => cands.first().cloned(),
+            };
+            if let Some(p) = pick {
+                trial.insert(MRef::Shared(p.clone()));
+                todo.push(p);
+            }
+        }
+    }
+    let size = trial
+        .iter()
+        .filter(|m| !m.is_metapackage() && !m.is_dlc())
+        .map(|m| m.download_size)
+        .fold(0, u64::saturating_add);
+    let mut extra: Vec<String> = trial.ids().filter(|id| **id != c.identifier).cloned().collect();
+    extra.sort();
+    Choice { module: c.clone(), extra, size, later_choice }
+}
+
+/// Order TooManyProvides choices: fewest extra modules first, then downloads desc (as CKAN's
+/// CLI prompt), the requested name itself, then identifier.
+fn sort_choices(ctx: &Context, requested: &str, v: &mut [Choice]) {
     v.sort_by(|a, b| {
+        let (a, b) = (&a.module, &b.module);
         ctx.index
             .download_count(&b.identifier)
             .cmp(&ctx.index.download_count(&a.identifier))
             .then_with(|| (b.identifier == requested).cmp(&(a.identifier == requested)))
             .then_with(|| a.identifier.cmp(&b.identifier))
     });
+    v.sort_by_key(|c| c.extra.len());
 }
 
-fn tmp(ctx: &Context, requester: &str, requested: &str, mut choices: Vec<Arc<Module>>, help: Option<&str>) -> ResolveError {
+/// The state a TooManyProvides question is asked against.
+struct Ask<'s, 'm> {
+    sets: &'s [&'s ModSet<'m>],
+    dlls: &'s HashSet<String>,
+    answers: &'s HashMap<String, String>,
+}
+
+fn tmp(ctx: &Context, ask: Ask, requester: &str, requested: &str, mods: Vec<Arc<Module>>, help: Option<&str>) -> ResolveError {
+    let mut choices: Vec<Choice> = mods.iter().map(|m| choice_cost(ctx, &ask, m, 0)).collect();
     sort_choices(ctx, requested, &mut choices);
     ResolveError::TooManyProvides {
         requester: requester.to_string(),
@@ -404,7 +470,8 @@ impl<'a> Planner<'a> {
                         None => Err(ResolveError::NotFound(format!("{id} (chosen for {name})"))),
                     };
                 }
-                Err(tmp(ctx, "user request", name, c, None))
+                let ask = Ask { sets: &[orig], dlls, answers: self.choices };
+                Err(tmp(ctx, ask, "user request", name, c, None))
             }
         }
     }
@@ -610,7 +677,8 @@ impl<'a> Planner<'a> {
             Relationship::One(t) => t.name.clone(),
             Relationship::AnyOf { .. } => key,
         };
-        Err(tmp(&self.ctx, &parent.identifier, &requested, cands, d.choice_help_text()))
+        let ask = Ask { sets: &[&self.planned, &self.installed], dlls: &self.dlls, answers: self.choices };
+        Err(tmp(&self.ctx, ask, &parent.identifier, &requested, cands, d.choice_help_text()))
     }
 
     /// CKAN IsAutoInstalled: every reason is Depends with a non-metapackage parent.

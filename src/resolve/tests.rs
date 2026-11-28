@@ -262,8 +262,8 @@ fn virtual_dependency_too_many_provides_and_choice() {
     match fx.plan(&install(&["AA"])) {
         Err(ResolveError::TooManyProvides { requester, requested, choices, help }) => {
             assert_eq!((requester.as_str(), requested.as_str()), ("AA", "VV"));
-            let ids: Vec<&str> = choices.iter().map(|m| m.identifier.as_str()).collect();
-            assert_eq!(ids, ["P2", "P1"]); // download count first
+            let ids: Vec<&str> = choices.iter().map(|c| c.module.identifier.as_str()).collect();
+            assert_eq!(ids, ["P2", "P1"]); // same cost: download count first
             assert_eq!(help.as_deref(), Some("Pick one"));
         }
         o => panic!("{o:?}"),
@@ -764,7 +764,7 @@ fn real_metadata_big_mods() {
                     break;
                 }
                 Err(ResolveError::TooManyProvides { requested, choices, .. }) => {
-                    let pick = choices[0].identifier.clone();
+                    let pick = choices[0].module.identifier.clone();
                     eprintln!("{id}: choose {pick} for {requested}");
                     req.choices.insert(requested, pick);
                 }
@@ -779,4 +779,146 @@ fn real_metadata_big_mods() {
     for id in ["MechJeb2", "KerbalEngineerRedux"] {
         assert!(fx.plan(&install(&[id])).is_ok(), "{id}");
     }
+}
+
+/// One provider choice as (identifier, extra modules, size).
+type Cost = (String, Vec<String>, u64);
+
+/// Choices of a TooManyProvides answer, and the lightest-choice line.
+fn choice_costs(r: Result<Changeset, ResolveError>) -> (Vec<Cost>, Option<String>) {
+    match r {
+        Err(ResolveError::TooManyProvides { choices, .. }) => {
+            let light = lightest_text(&choices);
+            let v = choices.into_iter().map(|c| (c.module.identifier.clone(), c.extra, c.size)).collect();
+            (v, light)
+        }
+        o => panic!("{o:?}"),
+    }
+}
+
+fn s(v: &[&str]) -> Vec<String> {
+    v.iter().map(|x| x.to_string()).collect()
+}
+
+fn sized(id: &str, size: u64, extra: &str) -> Module {
+    m(id, "1.0", &format!(r#","download_size":{size}{extra}"#))
+}
+
+/// RealPlume case: the overhaul provider has the most downloads and many depends.
+fn overhaul_index(installed: Vec<(Module, bool)>) -> Fx {
+    Fx::with(
+        index(
+            vec![
+                sized("Plume", 10, r#","depends":[{"name":"Configs"}]"#),
+                sized("Overhaul", 1000, r#","provides":["Configs"],"depends":[{"name":"Fuels"},{"name":"Heat"}]"#),
+                sized("Fuels", 200, r#","depends":[{"name":"Solver"}]"#),
+                sized("Heat", 100, ""),
+                sized("Solver", 50, ""),
+                sized("Stock", 5, r#","provides":["Configs"]"#),
+            ],
+            &[("Overhaul", 9000), ("Stock", 100)],
+        ),
+        registry(installed, &[]),
+    )
+}
+
+#[test]
+fn provider_choices_lightest_first_with_cost() {
+    let fx = overhaul_index(vec![]);
+    let (v, light) = choice_costs(fx.plan(&install(&["Plume"])));
+    assert_eq!(v[0], ("Stock".into(), vec![], 5));
+    assert_eq!(v[1], ("Overhaul".into(), s(&["Fuels", "Heat", "Solver"]), 1350));
+    assert_eq!(light.as_deref(), Some("Lightest choice: Stock (no other mods, 5 B)."));
+}
+
+#[test]
+fn provider_cost_skips_installed_and_planned_modules() {
+    // Heat is installed; Fuels is planned by the requester's earlier depends.
+    let fx = Fx::with(
+        index(
+            vec![
+                sized("Plume", 10, r#","depends":[{"name":"Fuels"},{"name":"Configs"}]"#),
+                sized("Overhaul", 1000, r#","provides":["Configs"],"depends":[{"name":"Fuels"},{"name":"Heat"}]"#),
+                sized("Fuels", 200, ""),
+                sized("Heat", 100, ""),
+                sized("Stock", 5, r#","provides":["Configs"],"depends":[{"name":"Lib1"},{"name":"Lib2"}]"#),
+                sized("Lib1", 1, ""),
+                sized("Lib2", 1, ""),
+            ],
+            &[("Stock", 9000)],
+        ),
+        registry(vec![(sized("Heat", 100, ""), false)], &[]),
+    );
+    let (v, light) = choice_costs(fx.plan(&install(&["Plume"])));
+    // Overhaul now adds nothing new, so it is first although Stock has more downloads.
+    assert_eq!(v[0], ("Overhaul".into(), vec![], 1000));
+    assert_eq!(v[1], ("Stock".into(), s(&["Lib1", "Lib2"]), 7));
+    assert!(light.is_some_and(|l| l.starts_with("Lightest choice: Overhaul")));
+}
+
+#[test]
+fn provider_cost_tie_keeps_download_order_and_no_lightest_line() {
+    let fx = Fx::with(
+        index(
+            vec![
+                m("AA", "1.0", r#","depends":[{"name":"VV"}]"#),
+                m("P1", "1.0", r#","provides":["VV"],"depends":[{"name":"L1"}]"#),
+                m("P2", "1.0", r#","provides":["VV"],"depends":[{"name":"L2"}]"#),
+                m("L1", "1.0", ""),
+                m("L2", "1.0", ""),
+            ],
+            &[("P2", 50), ("P1", 10)],
+        ),
+        registry(vec![], &[]),
+    );
+    let (v, light) = choice_costs(fx.plan(&install(&["AA"])));
+    let ids: Vec<&str> = v.iter().map(|c| c.0.as_str()).collect();
+    assert_eq!(ids, ["P2", "P1"]);
+    assert_eq!(light, None);
+}
+
+#[test]
+fn provider_cost_nested_choice_uses_answer_or_lightest() {
+    // Big needs WW; W1 has the most downloads but pulls two libraries, W2 none.
+    let fx = Fx::with(
+        index(
+            vec![
+                m("AA", "1.0", r#","depends":[{"name":"VV"}]"#),
+                m("Big", "1.0", r#","provides":["VV"],"depends":[{"name":"WW"}]"#),
+                m("Small", "1.0", r#","provides":["VV"],"depends":[{"name":"X1"},{"name":"X2"}]"#),
+                m("X1", "1.0", ""),
+                m("X2", "1.0", ""),
+                m("W1", "1.0", r#","provides":["WW"],"depends":[{"name":"W1Lib"},{"name":"W1Lib2"}]"#),
+                m("W1Lib", "1.0", ""),
+                m("W1Lib2", "1.0", ""),
+                m("W2", "1.0", r#","provides":["WW"]"#),
+            ],
+            &[("W1", 100), ("W2", 1)],
+        ),
+        registry(vec![], &[]),
+    );
+    let choices = match fx.plan(&install(&["AA"])) {
+        Err(ResolveError::TooManyProvides { choices, .. }) => choices,
+        o => panic!("{o:?}"),
+    };
+    assert_eq!(choices[0].module.identifier, "Big");
+    assert_eq!(choices[0].extra, s(&["W2"]));
+    assert!(choices[0].later_choice);
+    assert_eq!(choices[0].cost_text(), "at least +1 mod, size unknown");
+    assert!(!choices[1].later_choice);
+    // With an answer for WW, the cost follows it and no later choice is left.
+    let mut req = install(&["AA"]);
+    req.choices.insert("WW".into(), "W1".into());
+    let (v, light) = choice_costs(fx.plan(&req));
+    assert_eq!(v[0], ("Small".into(), s(&["X1", "X2"]), 0));
+    assert_eq!(v[1], ("Big".into(), s(&["W1", "W1Lib", "W1Lib2"]), 0));
+    assert_eq!(light.as_deref(), Some("Lightest choice: Small (+2 mods, size unknown)."));
+}
+
+#[test]
+fn provider_cost_for_user_requested_virtual_name() {
+    let fx = overhaul_index(vec![(sized("Solver", 50, ""), false)]);
+    let (v, _) = choice_costs(fx.plan(&install(&["Configs"])));
+    assert_eq!(v[0], ("Stock".into(), vec![], 5));
+    assert_eq!(v[1], ("Overhaul".into(), s(&["Fuels", "Heat"]), 1300));
 }

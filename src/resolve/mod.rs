@@ -154,7 +154,44 @@ pub enum ResolveError {
     Conflicts(Vec<String>),
     /// More than one module can satisfy `requested`; the user must pick one. Put the answer
     /// in `Request::choices[requested]` and plan again.
-    TooManyProvides { requester: String, requested: String, choices: Vec<Arc<Module>>, help: Option<String> },
+    /// `choices` come lightest first (fewest extra modules, then most downloads).
+    TooManyProvides { requester: String, requested: String, choices: Vec<Choice>, help: Option<String> },
+}
+
+/// One answer to a TooManyProvides question, with what picking it would add.
+#[derive(Debug, Clone)]
+pub struct Choice {
+    pub module: Arc<Module>,
+    /// Other modules that its `depends` pull in (not installed, not planned yet), sorted.
+    pub extra: Vec<String>,
+    /// Download bytes of the module and its extra modules.
+    pub size: u64,
+    /// The walk met another provider question. It counted the lightest answer, so `extra` and
+    /// `size` are the least this choice adds.
+    pub later_choice: bool,
+}
+
+impl Choice {
+    /// "no other mods, 1.2 MiB" / "+11 mods, 412.0 MiB" / "at least +3 mods, 2.0 MiB".
+    pub fn cost_text(&self) -> String {
+        let n = self.extra.len();
+        let mods = match n {
+            0 => "no other mods".to_string(),
+            1 => "+1 mod".to_string(),
+            _ => format!("+{n} mods"),
+        };
+        let size = if self.size > 0 { crate::util::human_size(self.size) } else { "size unknown".to_string() };
+        let least = if self.later_choice { "at least " } else { "" };
+        format!("{least}{mods}, {size}")
+    }
+}
+
+/// A line that names the lightest choice, when one needs fewer extra modules than all others.
+/// Expects the order of `TooManyProvides::choices`.
+pub fn lightest_text(choices: &[Choice]) -> Option<String> {
+    let (first, second) = (choices.first()?, choices.get(1)?);
+    (first.extra.len() < second.extra.len())
+        .then(|| format!("Lightest choice: {} ({}).", first.module.identifier, first.cost_text()))
 }
 
 impl fmt::Display for ResolveError {
@@ -168,7 +205,8 @@ impl fmt::Display for ResolveError {
             ResolveError::Conflicts(v) => write!(f, "Conflicts:\n  {}", v.join("\n  ")),
             ResolveError::TooManyProvides { requester, requested, choices, help } => {
                 write!(f, "{requested} (needed by {requester}) is provided by more than one mod: ")?;
-                let names: Vec<&str> = choices.iter().map(|m| m.identifier.as_str()).collect();
+                let names: Vec<String> =
+                    choices.iter().map(|c| format!("{} ({})", c.module.identifier, c.cost_text())).collect();
                 write!(f, "{}", names.join(", "))?;
                 if let Some(h) = help {
                     write!(f, "\n{h}")?;

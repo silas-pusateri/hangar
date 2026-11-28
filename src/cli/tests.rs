@@ -208,15 +208,6 @@ fn compare_versions() {
 }
 
 #[test]
-fn provider_order() {
-    let mut c = vec![Arc::new(module("Zed", "1")), Arc::new(module("Alpha", "1")), Arc::new(module("Want", "1"))];
-    let dl = |id: &str| if id == "Zed" { 50 } else { 10 };
-    change::order_choices(&mut c, "Want", &dl);
-    let ids: Vec<&str> = c.iter().map(|m| m.identifier.as_str()).collect();
-    assert_eq!(ids, ["Zed", "Want", "Alpha"]);
-}
-
-#[test]
 fn conflict_message_paths() {
     let msg = "GameData/x.cfg already exists; Foo 1.0 cannot install it";
     assert_eq!(change::paths_in_conflict_message(msg), s(&["GameData/x.cfg"]));

@@ -45,30 +45,18 @@ pub fn sorted_rows(reg: &Registry) -> Vec<&Module> {
 
 /// `{name} ({identifier} {version})` per line.
 pub fn plain(rows: &[&Module]) -> String {
-    let mut s = String::new();
-    for m in rows {
-        s.push_str(&format!("{} ({} {})\n", m.name, m.identifier, m.version));
-    }
-    s
+    rows.iter().map(|m| format!("{} ({} {})\n", m.name, m.identifier, m.version)).collect()
 }
 
 /// ``- **{name}** `{identifier} {version}` `` per line.
 pub fn markdown(rows: &[&Module]) -> String {
-    let mut s = String::new();
-    for m in rows {
-        s.push_str(&format!("- **{}** `{} {}`\n", m.name, m.identifier, m.version));
-    }
-    s
+    rows.iter().map(|m| format!("- **{}** `{} {}`\n", m.name, m.identifier, m.version)).collect()
 }
 
 /// `[LIST]`, one `[*][B]{name}[/B] ({identifier} {version})` per mod, `[/LIST]`.
 pub fn bbcode(rows: &[&Module]) -> String {
-    let mut s = String::from("[LIST]\n");
-    for m in rows {
-        s.push_str(&format!("[*][B]{}[/B] ({} {})\n", m.name, m.identifier, m.version));
-    }
-    s.push_str("[/LIST]\n");
-    s
+    let items: String = rows.iter().map(|m| format!("[*][B]{}[/B] ({} {})\n", m.name, m.identifier, m.version)).collect();
+    format!("[LIST]\n{items}[/LIST]\n")
 }
 
 /// Delimiter-separated values (`,` or `\t`).

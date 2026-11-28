@@ -32,19 +32,14 @@ pub fn embedded_builds() -> &'static HashMap<String, GameVersion> {
     B.get_or_init(|| parse_builds(EMBEDDED_BUILDS))
 }
 
-fn build_id_re() -> Option<&'static Regex> {
-    static R: OnceLock<Option<Regex>> = OnceLock::new();
-    R.get_or_init(|| Regex::new(r"(?i)^build id\s+=\s+0*(\d+)").ok()).as_ref()
-}
+static BUILD_ID_RE: OnceLock<Option<Regex>> = OnceLock::new();
+static README_VERSION_RE: OnceLock<Option<Regex>> = OnceLock::new();
+static DLC_VERSION_RE: OnceLock<Option<Regex>> = OnceLock::new();
 
-fn readme_version_re() -> Option<&'static Regex> {
-    static R: OnceLock<Option<Regex>> = OnceLock::new();
-    R.get_or_init(|| Regex::new(r"(?i)^Version\s+(\d+\.\d+\.\d+)").ok()).as_ref()
-}
-
-fn dlc_version_re() -> Option<&'static Regex> {
-    static R: OnceLock<Option<Regex>> = OnceLock::new();
-    R.get_or_init(|| Regex::new(r"(?i)^Version\s+(\S+)").ok()).as_ref()
+/// First capture group of `pat` in the lines of `path`. `cell` caches the compiled regex.
+fn first_capture(path: &Path, cell: &'static OnceLock<Option<Regex>>, pat: &str) -> Option<String> {
+    let re = cell.get_or_init(|| Regex::new(pat).ok()).as_ref()?;
+    read_lines(path).iter().find_map(|l| re.captures(l).and_then(|c| c.get(1)).map(|m| m.as_str().to_string()))
 }
 
 /// Text lines of a file (lossy UTF-8, BOM and CR removed). Empty if unreadable.
@@ -254,9 +249,7 @@ impl Instance {
             if !readme.is_file() {
                 continue;
             }
-            let ver = dlc_version_re().and_then(|re| {
-                read_lines(&readme).iter().find_map(|l| re.captures(l).and_then(|c| c.get(1)).map(|m| m.as_str().to_string()))
-            });
+            let ver = first_capture(&readme, &DLC_VERSION_RE, r"(?i)^Version\s+(\S+)");
             let ver = match (ident, ver) {
                 ("MakingHistory", Some(v)) if v == "1.0" => Some("1.0.0".to_string()),
                 (_, v) => v,
@@ -300,23 +293,13 @@ pub fn is_valid_game_dir(dir: &Path) -> bool {
 
 /// Detect a game version from buildID files (with `builds`, then EMBEDDED_BUILDS) or readme.txt.
 pub fn detect_version(dir: &Path, builds: &HashMap<String, GameVersion>) -> Option<GameVersion> {
-    let mut found: Vec<GameVersion> = Vec::new();
-    if let Some(re) = build_id_re() {
-        for f in ["buildID64.txt", "buildID.txt"] {
-            let lines = read_lines(&dir.join(f));
-            let id = lines.iter().find_map(|l| re.captures(l).and_then(|c| c.get(1)).map(|m| m.as_str().to_string()));
-            if let Some(v) = id.and_then(|id| builds.get(&id).or_else(|| embedded_builds().get(&id)).copied()) {
-                found.push(v);
-            }
-        }
-    }
-    if let Some(v) = found.into_iter().max() {
-        return Some(v);
-    }
-    let re = readme_version_re()?;
-    read_lines(&dir.join("readme.txt"))
+    let ids = ["buildID64.txt", "buildID.txt"]
         .iter()
-        .find_map(|l| re.captures(l).and_then(|c| c.get(1)).and_then(|m| GameVersion::parse(m.as_str())))
+        .filter_map(|f| first_capture(&dir.join(f), &BUILD_ID_RE, r"(?i)^build id\s+=\s+0*(\d+)"));
+    let best = ids.filter_map(|id| builds.get(&id).or_else(|| embedded_builds().get(&id)).copied()).max();
+    best.or_else(|| {
+        first_capture(&dir.join("readme.txt"), &README_VERSION_RE, r"(?i)^Version\s+(\d+\.\d+\.\d+)").and_then(|v| GameVersion::parse(&v))
+    })
 }
 
 /// Parse a builds.json document into a map.

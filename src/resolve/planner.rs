@@ -13,7 +13,6 @@ use crate::meta::{Module, ModuleVersion, Relationship, RelationshipTarget};
 use super::compat::Compat;
 use super::world::{
     MRef, ModSet, dll_set, installed_set, latest_ok, problems, provider_ids, providers_for, satisfied, why_none,
-    within,
 };
 use super::{
     Change, ChangeKind, Changeset, Choice, Context, InstallRequest, Reason, Request, ResolveError, ResolverOptions,
@@ -659,7 +658,7 @@ impl<'a> Planner<'a> {
             if let Some(c) = cands.iter().find(|c| c.identifier == *id) {
                 return Ok(Some(c.clone()));
             }
-            let accept = |m: &Module| within(d, m) && !m.is_dlc();
+            let accept = |m: &Module| d.within_bounds(m) && !m.is_dlc();
             if let Some(m) = latest_ok(&self.ctx, id, &accept, false, &[&self.installed, &self.planned]) {
                 return Ok(Some(m.clone()));
             }
@@ -668,7 +667,7 @@ impl<'a> Planner<'a> {
             return Ok(None);
         }
         if let Some(old) = old {
-            let mut hits = cands.iter().filter(|c| old.iter().any(|r| within(r, c)));
+            let mut hits = cands.iter().filter(|c| old.iter().any(|r| r.within_bounds(c)));
             if let (Some(one), None) = (hits.next(), hits.next()) {
                 return Ok(Some(one.clone()));
             }
@@ -866,12 +865,12 @@ fn find_orphans(ctx: &Context, planned: &ModSet, installed: &ModSet) -> Vec<Stri
     }
     loop {
         let (needed, rest): (Vec<MRef>, Vec<MRef>) =
-            removable.into_iter().partition(|r| deps.iter().any(|d| within(d, r)));
+            removable.into_iter().partition(|r| deps.iter().any(|d| d.within_bounds(r)));
         removable = rest;
         if needed.is_empty() {
             break;
         }
-        deps.retain(|d| !needed.iter().any(|n| within(d, n)));
+        deps.retain(|d| !needed.iter().any(|n| d.within_bounds(n)));
         for n in &needed {
             keeping.insert(n.clone());
         }

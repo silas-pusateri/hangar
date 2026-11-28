@@ -88,6 +88,14 @@ impl Filter {
     }
 }
 
+/// Split a leading `-`: (negated, rest).
+fn split_neg(s: &str) -> (bool, &str) {
+    match s.strip_prefix('-') {
+        Some(r) => (true, r),
+        None => (false, s),
+    }
+}
+
 /// One search term: negation flag plus the lowercased text to look for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Term {
@@ -98,15 +106,13 @@ struct Term {
 impl Term {
     /// CKAN ShouldNegateTerm: a leading `-` negates; the rest is lowercased for matching.
     fn new(raw: &str) -> Term {
-        match raw.strip_prefix('-') {
-            Some(rest) => Term { neg: true, text: rest.to_lowercase() },
-            None => Term { neg: false, text: raw.to_lowercase() },
-        }
+        let (neg, text) = split_neg(raw);
+        Term { neg, text: text.to_lowercase() }
     }
 }
 
 /// A parsed search string (GUI/Model/ModSearch.cs).
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct ModSearch {
     /// Bare words joined; None when CKAN's Name would be empty.
     name: Option<Term>,
@@ -155,10 +161,7 @@ fn try_prefix(s: &str, prefix: &str) -> Option<String> {
 
 /// CKAN keeps the sign of the joined text and strips everything else that is not a letter or digit.
 fn joined_term(joined: &str) -> Option<Term> {
-    let (neg, rest) = match joined.strip_prefix('-') {
-        Some(r) => (true, r),
-        None => (false, joined),
-    };
+    let (neg, rest) = split_neg(joined);
     let stripped = strip_any_language(rest);
     if !neg && stripped.trim().is_empty() {
         return None;
@@ -258,24 +261,7 @@ impl ModSearch {
     /// True when the search has no criteria (matches every row).
     #[cfg(test)]
     pub fn is_empty(&self) -> bool {
-        self.name.is_none()
-            && self.authors.is_empty()
-            && self.description.is_none()
-            && self.licenses.is_empty()
-            && self.localizations.is_empty()
-            && self.depends.is_empty()
-            && self.recommends.is_empty()
-            && self.suggests.is_empty()
-            && self.conflicts.is_empty()
-            && self.supports.is_empty()
-            && self.tag_names.is_empty()
-            && self.label_names.is_empty()
-            && self.compatible.is_none()
-            && self.installed.is_none()
-            && self.cached.is_none()
-            && self.newly_compatible.is_none()
-            && self.upgradeable.is_none()
-            && self.replaceable.is_none()
+        *self == ModSearch::default()
     }
 
     /// True if the search names this label (`label:x`), so hidden-label rows stay visible.
@@ -356,10 +342,7 @@ impl ModSearch {
     /// `tag:x` exact (case-sensitive); `tag:` alone = no tags.
     fn matches_tags(&self, m: &Module) -> bool {
         self.tag_names.iter().all(|tn| {
-            let (neg, sub) = match tn.strip_prefix('-') {
-                Some(r) => (true, r),
-                None => (false, tn.as_str()),
-            };
+            let (neg, sub) = split_neg(tn);
             neg ^ if sub.is_empty() { m.tags.is_empty() } else { m.tags.iter().any(|t| t == sub) }
         })
     }
@@ -376,14 +359,11 @@ impl ModSearch {
         let mut named_ok = [true; 4];
         for n in &self.label_names {
             let n = n.replace(' ', "");
-            let (neg, sub) = match n.strip_prefix('-') {
-                Some(r) => (true, r.to_string()),
-                None => (false, n.clone()),
-            };
+            let (neg, sub) = split_neg(&n);
             let exclude = sub.is_empty();
             let gi = (neg as usize) * 2 + exclude as usize;
             used[gi] = true;
-            if !exclude && !s.labels.iter().any(|l| spaceless_eq(l, &sub)) {
+            if !exclude && !s.labels.iter().any(|l| spaceless_eq(l, sub)) {
                 named_ok[gi] = false;
             }
         }

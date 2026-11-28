@@ -42,34 +42,6 @@ impl MRef<'_> {
     }
 }
 
-/// A DLC with an unknown version (registry writes UNKNOWN_DLC_VERSION) matches any bounds.
-fn unknown_version(m: &Module) -> bool {
-    let v = m.version.as_str();
-    m.is_dlc() && (v.is_empty() || v == crate::registry::UNKNOWN_DLC_VERSION)
-}
-
-/// WithinBounds for one target. Provides never check the version.
-pub(crate) fn within_target(t: &RelationshipTarget, m: &Module) -> bool {
-    if m.identifier == t.name {
-        unknown_version(m) || t.version_ok(&m.version)
-    } else {
-        m.provides.contains(&t.name)
-    }
-}
-
-/// WithinBounds for a descriptor (any_of: any child).
-pub(crate) fn within(rel: &Relationship, m: &Module) -> bool {
-    match rel {
-        Relationship::One(t) => within_target(t, m),
-        Relationship::AnyOf { any_of, .. } => any_of.iter().any(|r| within(r, m)),
-    }
-}
-
-/// True if the descriptor names `name` (ContainsAny with one identifier).
-pub(crate) fn names(rel: &Relationship, name: &str) -> bool {
-    rel.contains_any(&|n| n == name)
-}
-
 /// Modules keyed by identifier, with indexes for provides, depends and conflicts names.
 #[derive(Clone, Default)]
 pub(crate) struct ModSet<'a> {
@@ -164,7 +136,7 @@ impl<'a> ModSet<'a> {
     fn find_target(&self, t: &RelationshipTarget, exclude: Option<&str>) -> Option<&MRef<'a>> {
         if exclude != Some(t.name.as_str())
             && let Some(m) = self.by_id.get(&t.name)
-            && within_target(t, m)
+            && t.within_bounds(m)
         {
             return Some(m);
         }
@@ -198,7 +170,7 @@ impl<'a> ModSet<'a> {
                     continue;
                 }
                 if let Some(o) = self.by_id.get(oid)
-                    && o.conflicts.iter().any(|c| within(c, m))
+                    && o.conflicts.iter().any(|c| c.within_bounds(m))
                 {
                     return Some(o);
                 }
@@ -215,7 +187,7 @@ impl<'a> ModSet<'a> {
             let ids = std::iter::once(name).chain(self.provides.get(name).into_iter().flatten().map(String::as_str));
             for id in ids {
                 if let Some(x) = self.by_id.get(id)
-                    && m.conflicts.iter().any(|c| within(c, x))
+                    && m.conflicts.iter().any(|c| c.within_bounds(x))
                 {
                     hits.push(x);
                 }
@@ -224,7 +196,7 @@ impl<'a> ModSet<'a> {
         for name in m.provides_list() {
             for oid in self.conf_names.get(name).into_iter().flatten() {
                 if let Some(o) = self.by_id.get(oid)
-                    && o.conflicts.iter().any(|c| within(c, m))
+                    && o.conflicts.iter().any(|c| c.within_bounds(m))
                 {
                     hits.push(o);
                 }
@@ -259,7 +231,7 @@ impl<'a> ModSet<'a> {
             }
             if let Some(o) = self.by_id.get(oid) {
                 for d in &o.depends {
-                    if names(d, me) && !within(d, m) && self.find_excluding(d, Some(me)).is_none() {
+                    if d.contains_any(&|n| n == me) && !d.within_bounds(m) && self.find_excluding(d, Some(me)).is_none() {
                         return Some(format!("{} depends on {d}", o));
                     }
                 }
@@ -320,7 +292,7 @@ fn collect_providers(ctx: &Context, rel: &Relationship, checks: &[&ModSet], out:
         Relationship::One(t) => {
             let mut list: Vec<Arc<Module>> = Vec::new();
             for pid in provider_ids(ctx, &t.name) {
-                let accept = |m: &Module| within_target(t, m) && !m.is_dlc();
+                let accept = |m: &Module| t.within_bounds(m) && !m.is_dlc();
                 if let Some(m) = latest_ok(ctx, pid, &accept, false, checks) {
                     list.push(m.clone());
                 }

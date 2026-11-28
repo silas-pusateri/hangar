@@ -47,22 +47,14 @@ fn registry(installed: Vec<(Module, bool)>, dlls: &[&str]) -> Registry {
     for (md, auto) in installed {
         installed_modules.insert(
             md.identifier.clone(),
-            InstalledModule {
-                install_time: String::new(),
-                source_module: md,
-                auto_installed: auto,
-                installed_files: BTreeMap::new(),
-            },
+            InstalledModule { install_time: String::new(), source_module: md, auto_installed: auto, ..Default::default() },
         );
     }
     Registry {
         registry_version: 3,
-        sorted_repositories: BTreeMap::new(),
         installed_dlls: dlls.iter().map(|d| (d.to_string(), format!("GameData/{d}.dll"))).collect(),
         installed_modules,
-        installed_files: BTreeMap::new(),
-        available_modules: serde_json::Map::new(),
-        download_counts: serde_json::Map::new(),
+        ..Default::default()
     }
 }
 

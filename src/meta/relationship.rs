@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{Module, ModuleVersion};
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RelationshipTarget {
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -30,16 +30,8 @@ pub enum Relationship {
 
 impl RelationshipTarget {
     pub fn simple(name: &str) -> Self {
-        RelationshipTarget {
-            name: name.to_string(),
-            version: None,
-            min_version: None,
-            max_version: None,
-            choice_help_text: None,
-            suppress_recommendations: false,
-        }
+        RelationshipTarget { name: name.to_string(), ..Default::default() }
     }
-
 
     /// Bounds check. An exact `version` wins over min/max. Both bounds are inclusive.
     pub fn version_ok(&self, v: &ModuleVersion) -> bool {

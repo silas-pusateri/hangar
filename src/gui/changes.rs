@@ -322,12 +322,7 @@ pub fn show_flow(app: &mut App, ctx: &egui::Context) {
                     }
                 });
                 ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    let ok = ui.button("Continue").clicked();
-                    let cancel = ui.button("Cancel").clicked();
-                    (ok, cancel)
-                })
-                .inner
+                super::dialogs::ok_cancel(ui, "Continue", true, "Cancel")
             });
             let (ok, cancel) = act;
             if ok {
@@ -436,12 +431,7 @@ pub fn show_flow(app: &mut App, ctx: &egui::Context) {
                 ui.add_space(6.0);
                 egui::ScrollArea::both().max_height(super::dialogs::fit_h(ui.ctx(), 340.0)).show(ui, |ui| change_grid(ui, &lines));
                 ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    let ok = ui.add_enabled(!playing, egui::Button::new(RichText::new("Apply").strong())).clicked();
-                    let cancel = ui.button("Cancel").clicked();
-                    (ok, cancel)
-                })
-                .inner
+                super::dialogs::ok_cancel(ui, RichText::new("Apply").strong(), !playing, "Cancel")
             });
             if ok {
                 app.start_apply(cs, Vec::new());
@@ -469,12 +459,7 @@ pub fn show_flow(app: &mut App, ctx: &egui::Context) {
                     });
                 }
                 ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    let retry = ui.add_enabled(!files.is_empty(), egui::Button::new("Move to Trash and retry")).clicked();
-                    let cancel = ui.button("Cancel").clicked();
-                    (retry, cancel)
-                })
-                .inner
+                super::dialogs::ok_cancel(ui, "Move to Trash and retry", !files.is_empty(), "Cancel")
             });
             if retry {
                 app.start_apply(cs, files);

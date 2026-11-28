@@ -46,23 +46,10 @@ impl Fx {
         for (md, auto) in installed {
             installed_modules.insert(
                 md.identifier.clone(),
-                InstalledModule {
-                    install_time: String::new(),
-                    source_module: md,
-                    auto_installed: auto,
-                    installed_files: BTreeMap::new(),
-                },
+                InstalledModule { install_time: String::new(), source_module: md, auto_installed: auto, ..Default::default() },
             );
         }
-        let registry = Registry {
-            registry_version: 3,
-            sorted_repositories: BTreeMap::new(),
-            installed_dlls: BTreeMap::new(),
-            installed_modules,
-            installed_files: BTreeMap::new(),
-            available_modules: serde_json::Map::new(),
-            download_counts: serde_json::Map::new(),
-        };
+        let registry = Registry { registry_version: 3, installed_modules, ..Default::default() };
         let crit = VersionCriteria::new(Some(GameVersion::new(1, 12, 5, -1)), &[]);
         Fx { index, registry, crit, held: HashSet::new() }
     }

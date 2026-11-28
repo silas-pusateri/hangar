@@ -1,5 +1,18 @@
 # Change log
 
+## Unreleased
+
+### Changed
+- Removed about 350 lines of duplicate code. No behavior change: same output,
+  same error text, same window layout. The main merges: one `Default` for the
+  large metadata structs instead of hand-written field lists, one
+  bounds-check in `meta::relationship` instead of a second copy in
+  `resolve::world`, one Save/Cancel button helper for all dialogs, one
+  calendar function in `util`, and one config-file loader for `config.json`
+  and `labels.json`.
+- `.gitignore` also covers `.DS_Store`, `.claude/worktrees/` and
+  `.claude/settings.local.json`.
+
 ## 0.2.0 - 2026-11-25
 
 ### Added

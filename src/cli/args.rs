@@ -62,6 +62,11 @@ impl Parsed {
     pub fn values(&self, key: &str) -> &[String] {
         self.vals.get(key).map(Vec::as_slice).unwrap_or(&[])
     }
+
+    /// Positional argument `i`, or a "Missing argument" failure.
+    pub fn need(&self, i: usize, what: &str) -> Result<&str, super::Fail> {
+        self.pos.get(i).map(String::as_str).ok_or_else(|| super::Fail(format!("Missing argument: {what}")))
+    }
 }
 
 /// True for `-x`, `--xyz`; false for `-`, `-1`, `-0.5` (negative numbers are values).

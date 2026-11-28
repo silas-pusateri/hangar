@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use crate::meta::Relationship;
 
 use super::compat::Compat;
-use super::world::{MRef, ModSet, dll_set, installed_set, latest_ok, providers_for, satisfied, within};
+use super::world::{MRef, ModSet, dll_set, installed_set, latest_ok, providers_for, satisfied};
 use super::{ChangeKind, Changeset, Context, OptionalKind, OptionalMod};
 
 fn kind_rank(k: OptionalKind) -> u8 {
@@ -47,7 +47,7 @@ pub(crate) fn optional_mods(ctx: Context, cs: &Changeset) -> Vec<OptionalMod> {
         .flat_map(|m| m.depends.iter())
         .filter(|d| d.suppress_recommendations())
         .collect();
-    let recommenders: Vec<&MRef> = sources.iter().filter(|m| !suppress.iter().any(|d| within(d, m))).collect();
+    let recommenders: Vec<&MRef> = sources.iter().filter(|m| !suppress.iter().any(|d| d.within_bounds(m))).collect();
 
     let mut compat = Compat::new(ctx);
     let mut out: Vec<OptionalMod> = Vec::new();
@@ -108,7 +108,7 @@ pub(crate) fn optional_mods(ctx: Context, cs: &Changeset) -> Vec<OptionalMod> {
         let Some(m) = latest_ok(&ctx, id, &|m| !m.is_dlc(), false, &[&installed]) else { continue };
         let srcs: Vec<String> = recommenders
             .iter()
-            .filter(|s| m.supports.iter().any(|d| within(d, s)))
+            .filter(|s| m.supports.iter().any(|d| d.within_bounds(s)))
             .map(|s| s.identifier.clone())
             .collect();
         if srcs.is_empty() {

@@ -385,7 +385,6 @@ pub fn set_json_compatibility(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Write;
 
     fn temp_dir(tag: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("hangar-modlist-{tag}-{}", std::process::id()));
@@ -393,16 +392,7 @@ mod tests {
         d
     }
 
-    fn write_zip(path: &Path, entries: &[(&str, &str)]) {
-        let f = std::fs::File::create(path).unwrap();
-        let mut w = zip::ZipWriter::new(f);
-        let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
-        for (n, body) in entries {
-            w.start_file(*n, opts).unwrap();
-            w.write_all(body.as_bytes()).unwrap();
-        }
-        w.finish().unwrap();
-    }
+    use crate::modlist::write_zip;
 
     #[test]
     fn internal_ckan_with_avc() {

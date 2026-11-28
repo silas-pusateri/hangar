@@ -37,7 +37,7 @@ const MAX_SCAN_DEPTH: usize = 40;
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct FileEntry {}
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub struct InstalledModule {
     /// ISO-8601 UTC.
     #[serde(default)]
@@ -61,7 +61,7 @@ pub enum InstalledVersion {
     Dlc(Option<ModuleVersion>),
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub struct Registry {
     #[serde(default, serialize_with = "ser_latest_version")]
     pub registry_version: u32,
@@ -361,8 +361,7 @@ fn parse_registry(text: &str, game_dir: &Path) -> Result<Parsed> {
         installed_dlls: dlls,
         installed_modules: modules,
         installed_files: files.unwrap_or_default(),
-        available_modules: serde_json::Map::new(),
-        download_counts: serde_json::Map::new(),
+        ..Default::default()
     };
     reg.upgrade(version, files_missing, game_dir)?;
     Ok(Parsed::Ok(Box::new(reg)))
@@ -373,15 +372,7 @@ fn parse_registry(text: &str, game_dir: &Path) -> Result<Parsed> {
 impl Registry {
     /// Empty registry with the default repo.
     pub fn empty() -> Registry {
-        let mut reg = Registry {
-            registry_version: LATEST_REGISTRY_VERSION,
-            sorted_repositories: BTreeMap::new(),
-            installed_dlls: BTreeMap::new(),
-            installed_modules: BTreeMap::new(),
-            installed_files: BTreeMap::new(),
-            available_modules: serde_json::Map::new(),
-            download_counts: serde_json::Map::new(),
-        };
+        let mut reg = Registry { registry_version: LATEST_REGISTRY_VERSION, ..Default::default() };
         reg.ascertain_default_repo();
         reg
     }
@@ -764,12 +755,7 @@ impl Registry {
             };
             self.installed_modules.insert(
                 id,
-                InstalledModule {
-                    install_time: time::now_string(),
-                    source_module: module,
-                    auto_installed: false,
-                    installed_files: BTreeMap::new(),
-                },
+                InstalledModule { install_time: time::now_string(), source_module: module, ..Default::default() },
             );
         }
         true

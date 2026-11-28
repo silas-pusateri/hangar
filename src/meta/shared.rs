@@ -10,7 +10,9 @@ use std::sync::Arc;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// An immutable string that clones by reference count. `""` needs no allocation.
-#[derive(Clone, Default)]
+/// The field is `None` exactly when the text is empty (every constructor goes through
+/// `From<&str>`), so the derived comparisons equal comparisons of `as_str()`.
+#[derive(Clone, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct IStr(Option<Arc<str>>);
 
 impl IStr {
@@ -69,54 +71,24 @@ impl From<IStr> for String {
     }
 }
 
-impl PartialEq for IStr {
-    fn eq(&self, other: &Self) -> bool {
-        self.as_str() == other.as_str()
-    }
+/// `IStr == str/&str/String` and back, by text.
+macro_rules! str_eq {
+    ($($t:ty),+) => {$(
+        impl PartialEq<$t> for IStr {
+            fn eq(&self, other: &$t) -> bool {
+                self.as_str() == AsRef::<str>::as_ref(other)
+            }
+        }
+        impl PartialEq<IStr> for $t {
+            fn eq(&self, other: &IStr) -> bool {
+                AsRef::<str>::as_ref(self) == other.as_str()
+            }
+        }
+    )+};
 }
-impl Eq for IStr {}
+str_eq!(str, &str, String);
 
-impl PartialEq<str> for IStr {
-    fn eq(&self, other: &str) -> bool {
-        self.as_str() == other
-    }
-}
-impl PartialEq<&str> for IStr {
-    fn eq(&self, other: &&str) -> bool {
-        self.as_str() == *other
-    }
-}
-impl PartialEq<String> for IStr {
-    fn eq(&self, other: &String) -> bool {
-        self.as_str() == other
-    }
-}
-impl PartialEq<IStr> for str {
-    fn eq(&self, other: &IStr) -> bool {
-        self == other.as_str()
-    }
-}
-impl PartialEq<IStr> for &str {
-    fn eq(&self, other: &IStr) -> bool {
-        *self == other.as_str()
-    }
-}
-impl PartialEq<IStr> for String {
-    fn eq(&self, other: &IStr) -> bool {
-        self == other.as_str()
-    }
-}
-
-impl PartialOrd for IStr {
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
-        Some(self.cmp(other))
-    }
-}
-impl Ord for IStr {
-    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        self.as_str().cmp(other.as_str())
-    }
-}
+// Manual (not derived): must hash like `str` for the `Borrow<str>` lookups.
 impl std::hash::Hash for IStr {
     fn hash<H: std::hash::Hasher>(&self, h: &mut H) {
         self.as_str().hash(h)

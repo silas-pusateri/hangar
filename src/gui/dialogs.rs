@@ -150,6 +150,11 @@ pub fn fit_w(ctx: &egui::Context, w: f32) -> f32 {
     w.min(ctx.content_rect().width() - 48.0).max(200.0)
 }
 
+/// An action button (enabled or greyed) and a cancel/close button: (action clicked, cancel clicked).
+pub fn ok_cancel(ui: &mut egui::Ui, ok: impl Into<egui::WidgetText>, enabled: bool, cancel: &str) -> (bool, bool) {
+    ui.horizontal(|ui| (ui.add_enabled(enabled, egui::Button::new(ok)).clicked(), ui.button(cancel).clicked())).inner
+}
+
 /// A standard dialog window. Returns false when the user closed it.
 /// The window is never larger than the main window; wide content scrolls sideways.
 pub fn window(ctx: &egui::Context, title: &str, size: [f32; 2], add: impl FnOnce(&mut egui::Ui)) -> bool {
@@ -648,10 +653,7 @@ impl SettingsDlg {
                 }
             });
             ui.separator();
-            ui.horizontal(|ui| {
-                save = ui.add_enabled(!app.busy(), egui::Button::new(RichText::new("Save").strong())).clicked();
-                cancel = ui.button("Cancel").clicked();
-            });
+            (save, cancel) = ok_cancel(ui, RichText::new("Save").strong(), !app.busy(), "Cancel");
         });
         if save {
             return !self.save(app);
@@ -796,10 +798,7 @@ impl CompatDlg {
                 ui.colored_label(RED, e);
             }
             ui.separator();
-            ui.horizontal(|ui| {
-                save = ui.add_enabled(app.idle_session().is_some(), egui::Button::new(RichText::new("Save").strong())).clicked();
-                cancel = ui.button("Cancel").clicked();
-            });
+            (save, cancel) = ok_cancel(ui, RichText::new("Save").strong(), app.idle_session().is_some(), "Cancel");
         });
         if save {
             let mut list: Vec<GameVersion> = self.items.iter().filter(|(_, c)| *c).map(|(v, _)| *v).collect();
@@ -923,10 +922,7 @@ impl LabelsDlg {
                 ui.colored_label(RED, e);
             }
             ui.separator();
-            ui.horizontal(|ui| {
-                save = ui.add_enabled(app.idle_session().is_some(), egui::Button::new(RichText::new("Save").strong())).clicked();
-                cancel = ui.button("Cancel").clicked();
-            });
+            (save, cancel) = ok_cancel(ui, RichText::new("Save").strong(), app.idle_session().is_some(), "Cancel");
         });
         if save {
             if self.list.labels.iter().any(|l| l.name.trim().is_empty()) {
@@ -1002,10 +998,7 @@ impl FiltersDlg {
                 }
             });
             ui.separator();
-            ui.horizontal(|ui| {
-                save = ui.add_enabled(app.idle_session().is_some(), egui::Button::new(RichText::new("Save").strong())).clicked();
-                cancel = ui.button("Cancel").clicked();
-            });
+            (save, cancel) = ok_cancel(ui, RichText::new("Save").strong(), app.idle_session().is_some(), "Cancel");
         });
         if save {
             app.config.global_install_filters_by_game.insert("KSP".into(), lines(&self.global));

@@ -247,31 +247,32 @@ pub struct Config {
     pub hangar: HangarSettings,
 }
 
+/// Read and parse a settings file. A corrupt or unreadable file is renamed aside and `fallback`
+/// is used, so a later `save` cannot overwrite the user's file; a missing file gives `on_missing()`.
+fn load_or_aside<T>(path: &Path, parse: fn(&[u8]) -> Option<T>, on_missing: impl FnOnce() -> T, fallback: impl FnOnce() -> T) -> T {
+    match std::fs::read(path) {
+        Ok(bytes) => parse(&bytes).unwrap_or_else(|| {
+            rename_aside(path);
+            fallback()
+        }),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => on_missing(),
+        Err(_) => {
+            rename_aside(path);
+            fallback()
+        }
+    }
+}
+
 impl Config {
     /// Load `<hangar_dir>/config.json`; if missing, import from CKAN's config, else defaults.
-    /// Never fails: a corrupt or unreadable file is renamed aside and defaults are used, so a
-    /// later `save` cannot overwrite the user's file.
     pub fn load() -> Config {
-        let path = Self::path();
-        match std::fs::read(&path) {
-            Ok(bytes) => match parse_config(&bytes) {
-                Some(c) => c,
-                None => {
-                    rename_aside(&path);
-                    Config::default()
-                }
-            },
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                let c = import_ckan_config(&ckan_config_path());
-                // Save once so the import happens only on the first run.
-                let _ = c.save();
-                c
-            }
-            Err(_) => {
-                rename_aside(&path);
-                Config::default()
-            }
-        }
+        let import = || {
+            let c = import_ckan_config(&ckan_config_path());
+            // Save once so the import happens only on the first run.
+            let _ = c.save();
+            c
+        };
+        load_or_aside(&Self::path(), parse_config, import, Config::default)
     }
 
     /// `<hangar_dir>/config.json`
@@ -356,30 +357,12 @@ pub struct LabelList {
 
 impl LabelList {
     /// Load `<hangar_dir>/labels.json`; if missing, import CKAN's labels.json; else defaults
-    /// (Favourites, Hidden with hide, Held with hold_version). A corrupt or unreadable file is
-    /// renamed aside.
+    /// (Favourites, Hidden with hide, Held with hold_version).
     pub fn load() -> LabelList {
-        let path = Self::path();
-        match std::fs::read(&path) {
-            Ok(bytes) => match parse_labels(&bytes) {
-                Some(l) => l,
-                None => {
-                    rename_aside(&path);
-                    LabelList::defaults()
-                }
-            },
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                std::fs::read(crate::util::ckan_app_dir().join(LABELS_FILE))
-                    .ok()
-                    .and_then(|b| parse_labels(&b))
-                    .unwrap_or_else(LabelList::defaults)
-            }
-            // Unreadable (permissions, a dir): keep it aside so `save` cannot replace it.
-            Err(_) => {
-                rename_aside(&path);
-                LabelList::defaults()
-            }
-        }
+        let import = || {
+            std::fs::read(crate::util::ckan_app_dir().join(LABELS_FILE)).ok().and_then(|b| parse_labels(&b)).unwrap_or_else(LabelList::defaults)
+        };
+        load_or_aside(&Self::path(), parse_labels, import, LabelList::defaults)
     }
 
     /// `<hangar_dir>/labels.json`

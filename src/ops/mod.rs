@@ -148,19 +148,13 @@ fn load_index_lenient(repos: &[Repository], dir: &Path, warnings: &mut Vec<Strin
 }
 
 /// Add a note to an error and keep its kind (so the UI can still tell a conflict from others).
-fn with_note(e: Error, note: &str) -> Error {
-    match e {
-        Error::Io(s) => Error::Io(format!("{s}\n{note}")),
-        Error::Json(s) => Error::Json(format!("{s}\n{note}")),
-        Error::Net(s) => Error::Net(format!("{s}\n{note}")),
-        Error::Metadata(s) => Error::Metadata(format!("{s}\n{note}")),
-        Error::NotFound(s) => Error::NotFound(format!("{s}\n{note}")),
-        Error::Locked(s) => Error::Locked(format!("{s}\n{note}")),
-        Error::Conflict(s) => Error::Conflict(format!("{s}\n{note}")),
-        Error::Hash(s) => Error::Hash(format!("{s}\n{note}")),
-        Error::Other(s) => Error::Other(format!("{s}\n{note}")),
-        other => Error::Other(format!("{other}\n{note}")),
+fn with_note(mut e: Error, note: &str) -> Error {
+    match &mut e {
+        Error::Io(s) | Error::Json(s) | Error::Net(s) | Error::Metadata(s) | Error::NotFound(s)
+        | Error::Locked(s) | Error::Conflict(s) | Error::Hash(s) | Error::Other(s) => *s = format!("{s}\n{note}"),
+        other => return Error::Other(format!("{other}\n{note}")),
     }
+    e
 }
 
 impl Session {

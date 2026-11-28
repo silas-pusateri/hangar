@@ -192,16 +192,6 @@ pub fn url_hash(url: &str) -> String {
 
 // ---------------------------------------------------------------- time helpers
 
-fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
-    let y = if m <= 2 { y - 1 } else { y };
-    let era = y.div_euclid(400);
-    let yoe = y.rem_euclid(400);
-    let mp = (m as i64 + 9) % 12;
-    let doy = (153 * mp + 2) / 5 + d as i64 - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe - 719_468
-}
-
 /// Parse an ISO 8601 date-time (`2023-05-01T12:00:00Z`, `...12:00:00.123+02:00`, or a date)
 /// to nanoseconds since 1970 UTC. No zone means UTC.
 pub fn parse_release_date(s: &str) -> Option<i128> {
@@ -214,7 +204,7 @@ pub fn parse_release_date(s: &str) -> Option<i128> {
     if s.get(4..5) != Some("-") || s.get(7..8) != Some("-") || !(1..=12).contains(&mo) || !(1..=31).contains(&d) {
         return None;
     }
-    let mut secs = days_from_civil(y, mo, d) * 86_400;
+    let mut secs = crate::util::days_from_civil(y, mo, d) * 86_400;
     let mut nanos: i128 = 0;
     if s.len() > 10 {
         if !matches!(s.get(10..11), Some("T" | "t" | " ")) {

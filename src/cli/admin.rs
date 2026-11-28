@@ -10,10 +10,6 @@ use crate::meta::GameVersion;
 use super::args::{self, Globals, flag, value};
 use super::{Fail, Res, fmt, term};
 
-fn need<'a>(pos: &'a [String], i: usize, what: &str) -> Result<&'a str, Fail> {
-    pos.get(i).map(String::as_str).ok_or_else(|| Fail(format!("Missing argument: {what}")))
-}
-
 fn no_extra(pos: &[String], n: usize) -> Res {
     match pos.get(n) {
         Some(x) => Err(Fail(format!("Unexpected argument: {x}"))),
@@ -23,8 +19,8 @@ fn no_extra(pos: &[String], n: usize) -> Res {
 
 pub fn compare(a: &[String]) -> Res {
     let p = args::parse(a, &[flag(&["--machine-readable"])])?;
-    let v1 = need(&p.pos, 0, "v1")?;
-    let v2 = need(&p.pos, 1, "v2")?;
+    let v1 = p.need(0, "v1")?;
+    let v2 = p.need(1, "v2")?;
     no_extra(&p.pos, 2)?;
     out!("{}", fmt::compare(v1, v2));
     Ok(())
@@ -91,8 +87,8 @@ fn add_entry(config: &mut Config, name: &str, path: &Path) -> Res {
 
 fn instance_add(a: &[String]) -> Res {
     let p = args::parse(a, &[])?;
-    let name = need(&p.pos, 0, "name")?;
-    let path = abs_path(need(&p.pos, 1, "path")?);
+    let name = p.need(0, "name")?;
+    let path = abs_path(p.need(1, "path")?);
     no_extra(&p.pos, 2)?;
     if !crate::instance::is_valid_game_dir(&path) {
         return Err(Fail(format!("Sorry, {} does not appear to be a game instance", path.display())));
@@ -117,7 +113,7 @@ fn find_entry(config: &Config, name: &str) -> Result<usize, Fail> {
 
 fn instance_forget(a: &[String]) -> Res {
     let p = args::parse(a, &[])?;
-    let name = need(&p.pos, 0, "name")?;
+    let name = p.need(0, "name")?;
     no_extra(&p.pos, 1)?;
     let mut config = Config::load();
     let i = find_entry(&config, name)?;
@@ -132,8 +128,8 @@ fn instance_forget(a: &[String]) -> Res {
 
 fn instance_rename(a: &[String]) -> Res {
     let p = args::parse(a, &[])?;
-    let old = need(&p.pos, 0, "old name")?;
-    let new = need(&p.pos, 1, "new name")?;
+    let old = p.need(0, "old name")?;
+    let new = p.need(1, "new name")?;
     no_extra(&p.pos, 2)?;
     let mut config = Config::load();
     let i = find_entry(&config, old)?;
@@ -187,9 +183,9 @@ pub fn fake_version(s: &str) -> Option<GameVersion> {
 fn instance_fake(a: &[String]) -> Res {
     let spec = [value(&["--MakingHistory"]), value(&["--BreakingGround"]), flag(&["--set-default"]), value(&["--game"])];
     let p = args::parse(a, &spec)?;
-    let name = need(&p.pos, 0, "name")?;
-    let path = need(&p.pos, 1, "path")?;
-    let ver_text = need(&p.pos, 2, "version")?;
+    let name = p.need(0, "name")?;
+    let path = p.need(1, "path")?;
+    let ver_text = p.need(2, "version")?;
     no_extra(&p.pos, 3)?;
     if let Some(game) = p.value("--game").filter(|g| !g.eq_ignore_ascii_case("KSP")) {
         return Err(Fail(format!("No such game {game}!")));
@@ -240,10 +236,9 @@ pub fn cache(a: &[String]) -> Res {
             let total: u64 = files.iter().map(|f| f.size).sum();
             out!("Download cache: {}", dir.display());
             out!("{} files, {}", files.len(), crate::util::human_size(total));
-            Ok(())
         }
         "set" => {
-            let path = abs_path(need(&p.pos, 0, "path")?);
+            let path = abs_path(p.need(0, "path")?);
             no_extra(&p.pos, 1)?;
             if !path.is_dir() {
                 return Err(Fail(format!("Invalid path: {}", path.display())));
@@ -251,36 +246,32 @@ pub fn cache(a: &[String]) -> Res {
             config.download_cache_dir = Some(path.display().to_string());
             config.save()?;
             out!("Download cache set to {}", path.display());
-            Ok(())
         }
         "clear" => {
             no_extra(&p.pos, 0)?;
             DownloadCache::new(config.cache_dir()).trim(0)?;
             out!("Download cache cleared");
-            Ok(())
         }
         "reset" => {
             no_extra(&p.pos, 0)?;
             config.download_cache_dir = None;
             config.save()?;
             out!("Download cache reset to {}", config.cache_dir().display());
-            Ok(())
         }
         "showlimit" => {
             no_extra(&p.pos, 0)?;
             out!("{}", limit_text(config.cache_size_limit));
-            Ok(())
         }
         "setlimit" => {
-            let n: i64 = need(&p.pos, 0, "MiB")?.parse().map_err(|_| Fail("The limit must be a whole number of MiB".into()))?;
+            let n: i64 = p.need(0, "MiB")?.parse().map_err(|_| Fail("The limit must be a whole number of MiB".into()))?;
             no_extra(&p.pos, 1)?;
             config.cache_size_limit = u64::try_from(n).ok().map(|n| n.saturating_mul(MIB));
             config.save()?;
             out!("{}", limit_text(config.cache_size_limit));
-            Ok(())
         }
-        other => Err(Fail(format!("Unknown command: cache {other}"))),
+        other => return Err(Fail(format!("Unknown command: cache {other}"))),
     }
+    Ok(())
 }
 
 pub fn limit_text(limit: Option<u64>) -> String {
@@ -301,29 +292,16 @@ fn label_index(list: &LabelList, name: &str) -> Result<usize, Fail> {
 }
 
 fn label_flags(l: &Label) -> String {
-    let mut f = Vec::new();
-    if l.hide {
-        f.push("hide");
-    }
-    if l.hold_version {
-        f.push("hold version");
-    }
-    if l.notify_on_change {
-        f.push("notify on change");
-    }
-    if l.remove_on_change {
-        f.push("remove on change");
-    }
-    if l.alert_on_install {
-        f.push("alert on install");
-    }
-    if l.remove_on_install {
-        f.push("remove on install");
-    }
-    if l.ignore_missing_files {
-        f.push("ignore missing files");
-    }
-    f.join(", ")
+    let flags = [
+        (l.hide, "hide"),
+        (l.hold_version, "hold version"),
+        (l.notify_on_change, "notify on change"),
+        (l.remove_on_change, "remove on change"),
+        (l.alert_on_install, "alert on install"),
+        (l.remove_on_install, "remove on install"),
+        (l.ignore_missing_files, "ignore missing files"),
+    ];
+    flags.iter().filter(|(on, _)| *on).map(|(_, name)| *name).collect::<Vec<_>>().join(", ")
 }
 
 pub fn label(a: &[String]) -> Res {
@@ -343,10 +321,9 @@ pub fn label(a: &[String]) -> Res {
                 })
                 .collect();
             term::write_out(&fmt::table(&["Name", "Instance", "Mods", "Flags"], &rows));
-            Ok(())
         }
         "add" => {
-            let name = need(&p.pos, 0, "name")?;
+            let name = p.need(0, "name")?;
             no_extra(&p.pos, 1)?;
             if labels.labels.iter().any(|l| l.name == name) {
                 return Err(Fail(format!("A label named \"{name}\" already exists")));
@@ -361,19 +338,17 @@ pub fn label(a: &[String]) -> Res {
             });
             labels.save()?;
             out!("Added label \"{name}\"");
-            Ok(())
         }
         "remove" => {
-            let name = need(&p.pos, 0, "name")?;
+            let name = p.need(0, "name")?;
             no_extra(&p.pos, 1)?;
             let i = label_index(&labels, name)?;
             let l = labels.labels.remove(i);
             labels.save()?;
             out!("Removed label \"{}\"", l.name);
-            Ok(())
         }
         "show" => {
-            let name = need(&p.pos, 0, "name")?;
+            let name = p.need(0, "name")?;
             no_extra(&p.pos, 1)?;
             let i = label_index(&labels, name)?;
             if let Some(l) = labels.labels.get(i) {
@@ -383,11 +358,10 @@ pub fn label(a: &[String]) -> Res {
                     out!("  - {id}");
                 }
             }
-            Ok(())
         }
         "toggle" => {
-            let name = need(&p.pos, 0, "name")?;
-            let id = need(&p.pos, 1, "identifier")?;
+            let name = p.need(0, "name")?;
+            let id = p.need(1, "identifier")?;
             no_extra(&p.pos, 2)?;
             let i = label_index(&labels, name)?;
             labels.toggle(i, id);
@@ -399,10 +373,10 @@ pub fn label(a: &[String]) -> Res {
             } else {
                 out!("Removed {id} from label \"{lname}\"");
             }
-            Ok(())
         }
-        other => Err(Fail(format!("Unknown command: label {other}"))),
+        other => return Err(Fail(format!("Unknown command: label {other}"))),
     }
+    Ok(())
 }
 
 // ---------------------------------------------------------------- repo available

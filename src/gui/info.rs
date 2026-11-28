@@ -118,6 +118,13 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
 }
 
 /// One "key: value" line that wraps inside the panel.
+/// `kv`, drawn only when `show` is true.
+fn kv_if(ui: &mut egui::Ui, show: bool, k: &str, v: impl Into<egui::WidgetText>) {
+    if show {
+        kv(ui, k, v);
+    }
+}
+
 fn kv(ui: &mut egui::Ui, k: &str, v: impl Into<egui::WidgetText>) {
     ui.horizontal_wrapped(|ui| {
         ui.label(RichText::new(format!("{k}:")).weak());
@@ -136,9 +143,7 @@ fn metadata(app: &App, ui: &mut egui::Ui, row: &Row, clicks: &mut Vec<Click>) {
     let m = &row.module;
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         ui.vertical(|ui| {
-            if row.installed {
-                kv(ui, "Installed", RichText::new(&row.installed_version).monospace());
-            }
+            kv_if(ui, row.installed, "Installed", RichText::new(&row.installed_version).monospace());
             if let Some(u) = &row.update_to {
                 kv(ui, "Update to", RichText::new(u.version.display(app.hide_epochs(), app.hide_v())).monospace().color(BLUE));
             }
@@ -155,21 +160,11 @@ fn metadata(app: &App, ui: &mut egui::Ui, row: &Row, clicks: &mut Vec<Click>) {
             kv(ui, "License", m.license.join(", "));
             kv(ui, "Status", m.release_status.as_str());
             kv(ui, "Game versions", RichText::new(game_versions_text(m)).monospace());
-            if m.download_size > 0 {
-                kv(ui, "Download size", crate::util::human_size(m.download_size));
-            }
-            if m.install_size > 0 {
-                kv(ui, "Install size", crate::util::human_size(m.install_size));
-            }
-            if row.downloads > 0 {
-                kv(ui, "Downloads", super::table::fmt_count(row.downloads));
-            }
-            if !row.release_date.is_empty() {
-                kv(ui, "Released", RichText::new(&row.release_date).monospace());
-            }
-            if !row.install_date.is_empty() {
-                kv(ui, "Install date", RichText::new(&row.install_date).monospace());
-            }
+            kv_if(ui, m.download_size > 0, "Download size", crate::util::human_size(m.download_size));
+            kv_if(ui, m.install_size > 0, "Install size", crate::util::human_size(m.install_size));
+            kv_if(ui, row.downloads > 0, "Downloads", super::table::fmt_count(row.downloads));
+            kv_if(ui, !row.release_date.is_empty(), "Released", RichText::new(&row.release_date).monospace());
+            kv_if(ui, !row.install_date.is_empty(), "Install date", RichText::new(&row.install_date).monospace());
             if row.installed && row.kind == RowKind::Module {
                 kv(ui, "Installed by", if row.auto { "dependency (auto)" } else { "user" });
                 if row.disabled {
@@ -177,17 +172,11 @@ fn metadata(app: &App, ui: &mut egui::Ui, row: &Row, clicks: &mut Vec<Click>) {
                 }
             }
             kv(ui, "Cached", if row.cached { "yes" } else { "no" });
-            if m.kind != crate::meta::Kind::Package {
-                kv(ui, "Kind", m.kind.as_str());
-            }
-            if !m.tags.is_empty() {
-                kv(ui, "Tags", m.tags.join(", "));
-            }
+            kv_if(ui, m.kind != crate::meta::Kind::Package, "Kind", m.kind.as_str());
+            kv_if(ui, !m.tags.is_empty(), "Tags", m.tags.join(", "));
             let labels: Vec<&str> =
                 row.labels.iter().filter_map(|&l| app.label_info.names.get(usize::from(l)).map(String::as_str)).collect();
-            if !labels.is_empty() {
-                kv(ui, "Labels", labels.join(", "));
-            }
+            kv_if(ui, !labels.is_empty(), "Labels", labels.join(", "));
             if let Some(rb) = &m.replaced_by {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new("Replaced by:").weak());

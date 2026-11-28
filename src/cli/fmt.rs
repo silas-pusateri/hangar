@@ -6,7 +6,7 @@ use crate::meta::{GameVersion, Module};
 use crate::resolve::{ChangeKind, Changeset, OptionalKind, OptionalMod};
 
 /// State of one installed row for `list` (CKAN List.cs bullets).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct RowFacts<'a> {
     /// Unmanaged DLL or DLC.
     pub unmanaged: bool,

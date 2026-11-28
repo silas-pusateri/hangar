@@ -14,7 +14,7 @@ use crate::install::DownloadCache;
 use crate::instance::Instance;
 use crate::meta::game_version::GameVersionRange;
 use crate::meta::{
-    GameVersion, Kind, List, Module, ModuleVersion, Relationship, RelationshipTarget, ReleaseStatus, Resources, SpecVersion,
+    GameVersion, Kind, Module, ModuleVersion, Relationship, RelationshipTarget, SpecVersion,
     VersionCriteria,
 };
 use crate::registry::Registry;
@@ -154,37 +154,19 @@ pub(crate) fn modpack_with(reg: &Registry, index: &RepoIndex, opts: &ModpackOpti
     Module {
         // MinimumSpecVersion of a single-license metapackage is always v1.6.
         spec_version: SpecVersion::Str("v1.6".into()),
-        comment: None,
         identifier: opts.identifier.clone(),
         name: opts.name.as_str().into(),
         abstract_: opts.abstract_.as_str().into(),
-        description: None,
         author: opts.author.as_slice().into(),
         version: ModuleVersion::new(&opts.version),
-        ksp_version: None,
         ksp_version_min: min,
         ksp_version_max: max,
-        ksp_version_strict: false,
         license: vec!["unknown".to_string()].into(),
-        release_status: ReleaseStatus::Stable,
-        resources: Resources::default(),
-        tags: List::new(),
-        localizations: List::new(),
-        provides: List::new(),
         depends: depends.into(),
         recommends: recommends.into(),
-        suggests: List::new(),
-        supports: List::new(),
-        conflicts: List::new(),
-        replaced_by: None,
-        install: List::new(),
-        download: List::new(),
-        download_size: 0,
-        download_hash: None,
-        download_content_type: None,
-        install_size: 0,
         release_date: Some(now.iso8601().into()),
         kind: Kind::Metapackage,
+        ..Default::default()
     }
 }
 
@@ -466,6 +448,19 @@ pub fn write_export(path: &Path, text: &str) -> Result<()> {
     crate::util::write_atomic(path, text.as_bytes())
 }
 
+/// Test helper: write a zip with these (name, text) entries.
+#[cfg(test)]
+pub(crate) fn write_zip(path: &std::path::Path, entries: &[(&str, &str)]) {
+    use std::io::Write;
+    let mut w = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
+    let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    for (n, body) in entries {
+        w.start_file(*n, opts).unwrap();
+        w.write_all(body.as_bytes()).unwrap();
+    }
+    w.finish().unwrap();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -497,23 +492,10 @@ mod tests {
         for (m, auto) in mods {
             installed.insert(
                 m.identifier.clone(),
-                InstalledModule {
-                    install_time: "2026-11-24T00:00:00Z".into(),
-                    source_module: m,
-                    auto_installed: auto,
-                    installed_files: BTreeMap::new(),
-                },
+                InstalledModule { install_time: "2026-11-24T00:00:00Z".into(), source_module: m, auto_installed: auto, ..Default::default() },
             );
         }
-        Registry {
-            registry_version: 3,
-            sorted_repositories: BTreeMap::new(),
-            installed_dlls: BTreeMap::new(),
-            installed_modules: installed,
-            installed_files: BTreeMap::new(),
-            available_modules: Default::default(),
-            download_counts: Default::default(),
-        }
+        Registry { registry_version: 3, installed_modules: installed, ..Default::default() }
     }
 
     fn index_with(mods: &[&Module]) -> RepoIndex {
@@ -716,17 +698,6 @@ mod tests {
         };
         let crit = VersionCriteria { versions: vec![v("1.12.5"), v("1.12")] };
         assert_eq!(missing_compat_versions(&pack, &crit, &idx), vec![v("1.10"), v("1.11")]);
-    }
-
-    fn write_zip(path: &Path, entries: &[(&str, &str)]) {
-        use std::io::Write;
-        let mut w = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
-        let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
-        for (n, body) in entries {
-            w.start_file(*n, opts).unwrap();
-            w.write_all(body.as_bytes()).unwrap();
-        }
-        w.finish().unwrap();
     }
 
     #[test]

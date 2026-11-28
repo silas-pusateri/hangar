@@ -124,10 +124,7 @@ impl ExportDlg {
                 ui.colored_label(RED, m);
             }
             ui.separator();
-            ui.horizontal(|ui| {
-                export = ui.add_enabled(app.idle_session().is_some(), egui::Button::new(RichText::new("Export...").strong())).clicked();
-                cancel = ui.button("Cancel").clicked();
-            });
+            (export, cancel) = super::dialogs::ok_cancel(ui, RichText::new("Export...").strong(), app.idle_session().is_some(), "Cancel");
         });
         if export {
             return !self.export(app);
@@ -262,11 +259,8 @@ impl CkanDlg {
                 ui.checkbox(&mut self.ignore_pins, "Ignore the pinned versions and install the latest compatible ones");
             }
             ui.separator();
-            ui.horizontal(|ui| {
-                let can = !self.modules.is_empty() && app.idle_session().is_some();
-                go = ui.add_enabled(can, egui::Button::new(RichText::new("Continue").strong())).clicked();
-                cancel = ui.button("Cancel").clicked();
-            });
+            let can = !self.modules.is_empty() && app.idle_session().is_some();
+            (go, cancel) = super::dialogs::ok_cancel(ui, RichText::new("Continue").strong(), can, "Cancel");
         });
         if go {
             self.go(app);
@@ -343,11 +337,8 @@ impl ImportDlg {
             });
             ui.checkbox(&mut self.delete_after, "Move imported zips to the Trash afterwards");
             ui.separator();
-            ui.horizontal(|ui| {
-                let can = !self.files.is_empty() && app.idle_session().is_some();
-                go = ui.add_enabled(can, egui::Button::new(RichText::new("Import").strong())).clicked();
-                cancel = ui.button("Cancel").clicked();
-            });
+            let can = !self.files.is_empty() && app.idle_session().is_some();
+            (go, cancel) = super::dialogs::ok_cancel(ui, RichText::new("Import").strong(), can, "Cancel");
         });
         if go {
             let files = std::mem::take(&mut self.files);
@@ -532,11 +523,8 @@ impl HistoryDlg {
                 });
             });
             ui.separator();
-            ui.horizontal(|ui| {
-                let any = self.entries.as_ref().is_ok_and(|l| l.iter().any(|e| e.2));
-                install = ui.add_enabled(any && app.idle_session().is_some(), egui::Button::new("Install selected")).clicked();
-                close = ui.button("Close").clicked();
-            });
+            let any = self.entries.as_ref().is_ok_and(|l| l.iter().any(|e| e.2));
+            (install, close) = super::dialogs::ok_cancel(ui, "Install selected", any && app.idle_session().is_some(), "Close");
         });
         if let Some(i) = pick {
             self.load(i);

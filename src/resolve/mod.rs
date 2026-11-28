@@ -279,7 +279,7 @@ pub fn replacement(ctx: &Context, id: &str) -> Option<Arc<Module>> {
     let rb = im.source_module.replaced_by.as_ref()?;
     let m = match &rb.version {
         Some(v) => ctx.index.get(&rb.name, v)?,
-        None => world::latest_ok(ctx, &rb.name, &|m| world::within_target(rb, m) && !m.is_dlc(), false, &[])?,
+        None => world::latest_ok(ctx, &rb.name, &|m| rb.within_bounds(m) && !m.is_dlc(), false, &[])?,
     };
     m.is_compatible(ctx.criteria).then(|| m.clone())
 }

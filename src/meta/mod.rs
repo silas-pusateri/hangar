@@ -423,7 +423,7 @@ pub struct DownloadHash {
     pub sha256: Option<Box<str>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 pub struct InstallStanza {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<String>,
@@ -450,18 +450,7 @@ pub struct InstallStanza {
 impl InstallStanza {
     /// The default stanza used when a module has no `install` list.
     pub fn default_for(identifier: &str) -> Self {
-        InstallStanza {
-            file: None,
-            find: Some(identifier.to_string()),
-            find_regexp: None,
-            install_to: default_install_to(),
-            as_: None,
-            filter: Vec::new(),
-            filter_regexp: Vec::new(),
-            include_only: Vec::new(),
-            include_only_regexp: Vec::new(),
-            find_matches_files: false,
-        }
+        InstallStanza { find: Some(identifier.to_string()), install_to: default_install_to(), ..Default::default() }
     }
 
     /// Short text such as `find "kOS" -> GameData`.
@@ -514,7 +503,7 @@ fn ckan_normalize_path(p: &str) -> Option<String> {
 
 // ---------------------------------------------------------------- the module
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub struct Module {
     #[serde(default)]
     pub spec_version: SpecVersion,

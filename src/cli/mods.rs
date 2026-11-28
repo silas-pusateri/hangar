@@ -16,10 +16,6 @@ use super::args::{self, Globals, flag, value};
 use super::term::{self, ProgressPrinter};
 use super::{Fail, Res, fmt, open_session};
 
-fn need<'a>(pos: &'a [String], i: usize, what: &str) -> Result<&'a str, Fail> {
-    pos.get(i).map(String::as_str).ok_or_else(|| Fail(format!("Missing argument: {what}")))
-}
-
 /// Run `f` with a progress callback that prints to the terminal.
 pub fn with_progress<T>(f: impl FnOnce(crate::repo::Progress) -> T) -> T {
     let pp = ProgressPrinter::new();
@@ -243,7 +239,7 @@ pub fn list_rows(s: &Session) -> Vec<String> {
     let mut out = Vec::with_capacity(all.len());
     for (id, im) in all {
         let Some(im) = im else {
-            let f = fmt::RowFacts { unmanaged: true, ..facts_default() };
+            let f = fmt::RowFacts { unmanaged: true, ..Default::default() };
             out.push(fmt::list_row(id, "", &f));
             continue;
         };
@@ -253,7 +249,7 @@ pub fn list_rows(s: &Session) -> Vec<String> {
                 Some(InstalledVersion::Dlc(Some(v))) => v.to_string(),
                 _ => String::new(),
             };
-            let f = fmt::RowFacts { unmanaged: true, ..facts_default() };
+            let f = fmt::RowFacts { unmanaged: true, ..Default::default() };
             out.push(fmt::list_row(id, &ver, &f));
             continue;
         }
@@ -270,18 +266,6 @@ pub fn list_rows(s: &Session) -> Vec<String> {
         out.push(fmt::list_row(id, m.version.as_str(), &f));
     }
     out
-}
-
-fn facts_default() -> fmt::RowFacts<'static> {
-    fmt::RowFacts {
-        unmanaged: false,
-        disabled: false,
-        in_repo: true,
-        has_compatible: true,
-        upgradeable: false,
-        auto_installed: false,
-        replacement: None,
-    }
 }
 
 /// Export format from `--format` or the file extension.
@@ -302,7 +286,7 @@ pub fn export_format(fmt_opt: Option<&str>, file: &str) -> Result<ExportFormat, 
 
 pub fn export(g: &Globals, a: &[String]) -> Res {
     let p = args::parse(a, &[value(&["--format", "-f"])])?;
-    let file = need(&p.pos, 0, "file")?;
+    let file = p.need(0, "file")?;
     let f = export_format(p.value("--format"), file)?;
     let s = open_session(g)?;
     let text = modlist::export(f, &s.instance, &s.registry, &s.index);
@@ -482,6 +466,9 @@ pub fn compat(g: &Globals, a: &[String]) -> Res {
     let mut s = open_session(g)?;
     let actual = s.instance.version;
     let mut list = s.instance.compatible_versions();
+    if matches!(sub, "add" | "forget" | "set") && p.pos.is_empty() {
+        return Err(Fail("No game versions specified!".into()));
+    }
     match sub {
         "list" => {
             let mut rows: Vec<[String; 2]> = Vec::new();
@@ -497,9 +484,6 @@ pub fn compat(g: &Globals, a: &[String]) -> Res {
             return Ok(());
         }
         "add" => {
-            if p.pos.is_empty() {
-                return Err(Fail("No game versions specified!".into()));
-            }
             for v in parse_versions(&p.pos)? {
                 if !list.contains(&v) {
                     list.push(v);
@@ -507,9 +491,6 @@ pub fn compat(g: &Globals, a: &[String]) -> Res {
             }
         }
         "forget" => {
-            if p.pos.is_empty() {
-                return Err(Fail("No game versions specified!".into()));
-            }
             for v in parse_versions(&p.pos)? {
                 if Some(v) == actual {
                     return Err(Fail(format!("Cannot forget actual game version: {v}")));
@@ -517,12 +498,7 @@ pub fn compat(g: &Globals, a: &[String]) -> Res {
                 list.retain(|x| *x != v);
             }
         }
-        "set" => {
-            if p.pos.is_empty() {
-                return Err(Fail("No game versions specified!".into()));
-            }
-            list = parse_versions(&p.pos)?;
-        }
+        "set" => list = parse_versions(&p.pos)?,
         "clear" => list.clear(),
         other => return Err(Fail(format!("Unknown command: compat {other}"))),
     }
@@ -547,7 +523,7 @@ pub fn repo(g: &Globals, a: &[String]) -> Res {
             return Ok(());
         }
         "add" => {
-            let name = need(&p.pos, 0, "name")?;
+            let name = p.need(0, "name")?;
             let uri = match p.pos.get(1) {
                 Some(u) => u.clone(),
                 None => crate::repo::fetch_repository_list()?
@@ -568,7 +544,7 @@ pub fn repo(g: &Globals, a: &[String]) -> Res {
             out!("Added repository '{name}' - '{uri}'");
         }
         "forget" => {
-            let name = need(&p.pos, 0, "name")?;
+            let name = p.need(0, "name")?;
             let i = repos
                 .iter()
                 .position(|r| r.name == name)
@@ -583,8 +559,8 @@ pub fn repo(g: &Globals, a: &[String]) -> Res {
             out!("Successfully removed \"{}\"", r.name);
         }
         "priority" => {
-            let name = need(&p.pos, 0, "name")?;
-            let n: usize = need(&p.pos, 1, "priority")?
+            let name = p.need(0, "name")?;
+            let n: usize = p.need(1, "priority")?
                 .parse()
                 .map_err(|_| Fail(format!("Invalid priority, allowed values are 0 to {}", repos.len().saturating_sub(1))))?;
             if n >= repos.len() {

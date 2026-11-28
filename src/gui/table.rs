@@ -129,25 +129,19 @@ fn cell(ui: &mut egui::Ui, r: &Row, ri: usize, c: Col, cx: &Ctx, actions: &mut V
                 actions.push(Action::SetInstalled(ri, v));
             }
         }
-        Col::Update => {
-            if r.upgradeable {
-                let on = cx.pending.upgrade.contains(&r.id);
+        Col::Update | Col::Replace => {
+            let update = c == Col::Update;
+            let (show, on, tint) = if update {
+                (r.upgradeable, cx.pending.upgrade.contains(&r.id), BLUE)
+            } else {
+                (r.replaceable, cx.pending.replace.contains(&r.id), PURPLE)
+            };
+            if show {
                 if on {
-                    fill(ui, BLUE.gamma_multiply(0.35));
+                    fill(ui, tint.gamma_multiply(0.35));
                 }
                 if let Some(v) = check_cell(ui, on, cx.can_change) {
-                    actions.push(Action::SetUpgrade(ri, v));
-                }
-            }
-        }
-        Col::Replace => {
-            if r.replaceable {
-                let on = cx.pending.replace.contains(&r.id);
-                if on {
-                    fill(ui, PURPLE.gamma_multiply(0.35));
-                }
-                if let Some(v) = check_cell(ui, on, cx.can_change) {
-                    actions.push(Action::SetReplace(ri, v));
+                    actions.push(if update { Action::SetUpgrade(ri, v) } else { Action::SetReplace(ri, v) });
                 }
             }
         }
@@ -365,26 +359,22 @@ pub fn open_url(app: &mut App, url: &str) {
 
 /// Reinstall = remove and install the same version, as one change set.
 fn reinstall_changeset(r: &Row) -> Changeset {
-    let m: Arc<Module> = Arc::clone(&r.module);
-    Changeset {
-        changes: vec![
-            Change {
-                kind: ChangeKind::Remove,
-                module: Arc::clone(&m),
-                old_version: None,
-                replaces: None,
-                reasons: vec![Reason::UserRequested],
-                auto_installed: false,
-            },
-            Change {
-                kind: ChangeKind::Install,
-                module: m,
-                old_version: None,
-                replaces: None,
-                reasons: vec![Reason::UserRequested],
-                auto_installed: r.auto,
-            },
-        ],
+    let change = |kind, auto_installed| Change {
+        kind,
+        module: Arc::clone(&r.module),
+        old_version: None,
+        replaces: None,
+        reasons: vec![Reason::UserRequested],
+        auto_installed,
+    };
+    Changeset { changes: vec![change(ChangeKind::Remove, false), change(ChangeKind::Install, r.auto)] }
+}
+
+/// Look up row `ri`, change the pending set with `f`, and recompute.
+fn set_pending(app: &mut App, ri: usize, f: impl FnOnce(&mut Pending, &Row)) {
+    if let Some(r) = app.model.as_ref().and_then(|m| m.row(ri)).cloned() {
+        f(&mut app.pending, &r);
+        app.pending_changed();
     }
 }
 
@@ -396,24 +386,9 @@ pub fn apply(app: &mut App, a: Action) {
                 app.selected = Some(r.id);
             }
         }
-        Action::SetInstalled(ri, v) => {
-            if let Some(r) = row(app, ri) {
-                app.pending.set_installed(&r, v);
-                app.pending_changed();
-            }
-        }
-        Action::SetUpgrade(ri, v) => {
-            if let Some(r) = row(app, ri) {
-                app.pending.set_upgrade(&r, v);
-                app.pending_changed();
-            }
-        }
-        Action::SetReplace(ri, v) => {
-            if let Some(r) = row(app, ri) {
-                app.pending.set_replace(&r, v);
-                app.pending_changed();
-            }
-        }
+        Action::SetInstalled(ri, v) => set_pending(app, ri, |p, r| p.set_installed(r, v)),
+        Action::SetUpgrade(ri, v) => set_pending(app, ri, |p, r| p.set_upgrade(r, v)),
+        Action::SetReplace(ri, v) => set_pending(app, ri, |p, r| p.set_replace(r, v)),
         Action::Sort(c) => {
             app.sort = if app.sort.0 == c {
                 (c, !app.sort.1)

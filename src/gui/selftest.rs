@@ -276,7 +276,8 @@ fn drive_flow(app: &mut App) -> bool {
             true
         }
         Flow::Choose { requested, choices, .. } => {
-            note(app, format!("provider choice needed for {requested} ({} choices); stopping", choices.len()));
+            let list: Vec<String> = choices.iter().map(|c| format!("{} ({})", c.module.identifier, c.cost_text())).collect();
+            note(app, format!("provider choice needed for {requested}: {}; stopping", list.join(", ")));
             true
         }
         Flow::Idle => {

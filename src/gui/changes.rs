@@ -12,7 +12,7 @@ use super::worker::{self, Outcome, PlanMode};
 use crate::error::{Error, Result};
 use crate::meta::Module;
 use crate::ops::ApplyReport;
-use crate::resolve::{ChangeKind, Changeset, OptionalKind, OptionalMod, Request, ResolveError};
+use crate::resolve::{self, ChangeKind, Changeset, Choice, OptionalKind, OptionalMod, Request, ResolveError};
 
 pub enum Flow {
     Idle,
@@ -21,7 +21,8 @@ pub enum Flow {
         mode: PlanMode,
         requester: String,
         requested: String,
-        choices: Vec<Arc<Module>>,
+        /// Lightest first (fewest extra modules), as the resolver gives them.
+        choices: Vec<Choice>,
         help: Option<String>,
         pick: usize,
     },
@@ -292,18 +293,32 @@ pub fn show_flow(app: &mut App, ctx: &egui::Context) {
                 if let Some(h) = &help {
                     ui.label(RichText::new(h).italics());
                 }
+                ui.label("Each choice shows the other mods it needs and the total download size.");
+                if let Some(line) = resolve::lightest_text(&choices) {
+                    ui.label(RichText::new(line).color(GREEN));
+                }
                 ui.add_space(6.0);
                 egui::ScrollArea::vertical().max_height(super::dialogs::fit_h(ui.ctx(), 320.0)).show(ui, |ui| {
-                    for (i, m) in choices.iter().enumerate() {
+                    for (i, c) in choices.iter().enumerate() {
+                        let m = &c.module;
                         let dl = index.as_ref().map_or(0, |x| x.download_count(&m.identifier));
-                        ui.radio_value(
-                            &mut pick,
-                            i,
-                            format!("{} ({}) {}, {} downloads", m.display_name(), m.identifier, m.version, super::table::fmt_count(dl)),
+                        let text = format!(
+                            "{} ({}) {}: {}, {} downloads",
+                            m.display_name(),
+                            m.identifier,
+                            m.version,
+                            c.cost_text(),
+                            super::table::fmt_count(dl)
                         );
-                        if !m.abstract_.is_empty() {
-                            ui.indent(i, |ui| ui.weak(m.abstract_.as_str()));
-                        }
+                        ui.radio_value(&mut pick, i, text);
+                        ui.indent(i, |ui| {
+                            if !m.abstract_.is_empty() {
+                                ui.weak(m.abstract_.as_str());
+                            }
+                            if !c.extra.is_empty() {
+                                ui.add(egui::Label::new(format!("Also installs: {}", c.extra.join(", "))).wrap());
+                            }
+                        });
                     }
                 });
                 ui.add_space(6.0);
@@ -316,10 +331,11 @@ pub fn show_flow(app: &mut App, ctx: &egui::Context) {
             });
             let (ok, cancel) = act;
             if ok {
-                if let Some(m) = choices.get(pick) {
+                if let Some(c) = choices.get(pick) {
+                    let id = c.module.identifier.clone();
                     let mut req = req;
-                    req.choices.insert(requested.clone(), m.identifier.clone());
-                    app.pending.choices.insert(requested, m.identifier.clone());
+                    req.choices.insert(requested.clone(), id.clone());
+                    app.pending.choices.insert(requested, id);
                     app.start_plan(req, mode);
                 }
                 Flow::Idle

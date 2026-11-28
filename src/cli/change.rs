@@ -17,16 +17,6 @@ use super::interrupt::Guard;
 use super::term;
 use super::{Fail, Res, fmt, open_session};
 
-/// Order provider choices: most downloads first, then the requested name itself, then by id.
-pub fn order_choices(choices: &mut [Arc<Module>], requested: &str, downloads: &dyn Fn(&str) -> u64) {
-    choices.sort_by(|a, b| {
-        downloads(&b.identifier)
-            .cmp(&downloads(&a.identifier))
-            .then_with(|| (b.identifier == requested).cmp(&(a.identifier == requested)))
-            .then_with(|| a.identifier.cmp(&b.identifier))
-    });
-}
-
 /// Plan the request; ask the user to pick a provider when more than one mod can satisfy a need.
 fn plan(s: &Session, g: &Globals, req: &mut Request, opts: &ResolverOptions) -> Result<Changeset, Fail> {
     loop {
@@ -34,20 +24,28 @@ fn plan(s: &Session, g: &Globals, req: &mut Request, opts: &ResolverOptions) -> 
             Ok(cs) => return Ok(cs),
             Err(e) => e,
         };
-        let Error::Resolve(ResolveError::TooManyProvides { requester, requested, mut choices, help }) = err else {
+        let Error::Resolve(ResolveError::TooManyProvides { requester, requested, choices, help }) = err else {
             return Err(err.into());
         };
         if g.headless || choices.is_empty() || req.choices.contains_key(&requested) {
             let e = ResolveError::TooManyProvides { requester, requested, choices, help };
             return Err(Fail(e.to_string()));
         }
-        order_choices(&mut choices, &requested, &|id| s.index.download_count(id));
+        // The resolver gives the choices lightest first.
         out!("{requested} (needed by {requester}) is provided by more than one mod.");
         if let Some(h) = &help {
             out!("{h}");
         }
-        for (i, m) in choices.iter().enumerate() {
-            out!("{:>3}) {} {} - {} ({} downloads)", i + 1, m.identifier, m.version, m.display_name(), s.index.download_count(&m.identifier));
+        for (i, c) in choices.iter().enumerate() {
+            let m = &c.module;
+            let dl = s.index.download_count(&m.identifier);
+            out!("{:>3}) {} {} - {} ({}; {dl} downloads)", i + 1, m.identifier, m.version, m.display_name(), c.cost_text());
+            if !c.extra.is_empty() {
+                out!("       also installs: {}", c.extra.join(", "));
+            }
+        }
+        if let Some(line) = resolve::lightest_text(&choices) {
+            out!("{line}");
         }
         let Some(k) = term::choose_number("Choose one", choices.len()) else {
             return Err(Fail("Cancelled".into()));
@@ -55,7 +53,7 @@ fn plan(s: &Session, g: &Globals, req: &mut Request, opts: &ResolverOptions) -> 
         let Some(pick) = choices.get(k) else {
             return Err(Fail("Cancelled".into()));
         };
-        req.choices.insert(requested, pick.identifier.clone());
+        req.choices.insert(requested, pick.module.identifier.clone());
     }
 }
 

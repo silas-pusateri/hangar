@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Removed
+- `docs/specs/`: the six port-planning documents written against the CKAN C#
+  source before the port. Their file references point to a clone that is not
+  in this repository, no code or script reads them, and the code carries its
+  own CKAN cross-references. They stay available in the git history.
+
 ### Changed
 - Removed about 350 lines of duplicate code. No behavior change: same output,
   same error text, same window layout. The main merges: one `Default` for the
